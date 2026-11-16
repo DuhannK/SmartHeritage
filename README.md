@@ -14,7 +14,7 @@ tabanlı bir karar destek prototipi.
 
 - [x] Risk motoru (D, E, T, sismik S, toplam R, sınıflandırma, açıklama)
 - [x] Veritabanı ve API (FastAPI + SQLite)
-- [ ] Arayüz ve izleme paneli
+- [x] Arayüz ve izleme paneli
 - [ ] Simülatör ve deneyler
 
 ## Kurulum
@@ -31,7 +31,19 @@ pip install -r requirements.txt
 uvicorn app.main:app --reload
 ```
 
+Arayüz: http://127.0.0.1:8000  
 Etkileşimli API belgeleri: http://127.0.0.1:8000/docs
+
+## Örnek veri
+
+```
+python -m scripts.seed_demo            (veritabanı boşsa yükler)
+python -m scripts.seed_demo --reset    (tüm veriyi silip yeniden yükler)
+```
+
+Diyarbakır Surları için 10 bileşen, yaklaşık 18 aylık ölçüm, hasar ve bakım kaydı ile bir
+senaryo depremi yükler. Bileşen adları gerçektir; diğer tüm veriler sentetiktir ve
+veritabanında böyle işaretlenir.
 
 Veritabanı ilk çalıştırmada `data/smartheritage.db` olarak oluşturulur. Farklı bir dosya
 için `SMARTHERITAGE_DB` ortam değişkeni kullanılabilir (ör. `sqlite:///data/deneme.db`).
@@ -55,6 +67,9 @@ app/database.py, models.py    SQLite bağlantısı ve tablolar
 app/schemas.py                Giriş doğrulama ve çıkış şemaları
 app/routers/                  API uçları (yapılar, kayıtlar, deprem, risk)
 app/main.py                   FastAPI uygulaması
+static/                       Arayüz (HTML, CSS, JS) ve Plotly.js (static/vendor)
+scripts/seed_demo.py          Sentetik örnek veri
+simulator/climate.py          Sentetik iklim üreteci
 tests/                        Birim ve API testleri
 ```
 

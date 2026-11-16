@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SmartHeritage</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="#/">SmartHeritage</a>
+    <nav>
+      <a href="#/">Yapılar</a>
+      <a href="/docs">API belgeleri</a>
+    </nav>
+    <span class="topbar-note">Karar destek prototipi</span>
+  </header>
+
+  <main id="view" tabindex="-1"></main>
+
+  <footer class="foot">
+    Çıktılar karar destek amaçlıdır; restorasyon talimatı değildir. Sentetik olarak
+    işaretlenen kayıtlar gerçek saha ölçümü değildir.
+  </footer>
+
+  <dialog id="form-dialog">
+    <form method="dialog" id="form-body" novalidate></form>
+  </dialog>
+  <div id="toast" role="status" aria-live="polite"></div>
+
+  <script src="vendor/plotly-basic.min.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>

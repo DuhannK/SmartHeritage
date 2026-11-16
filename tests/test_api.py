@@ -32,6 +32,12 @@ def test_health(client):
     assert client.get("/api/health").json() == {"status": "ok"}
 
 
+def test_interface_is_served(client):
+    page = client.get("/")
+    assert page.status_code == 200 and "SmartHeritage" in page.text
+    assert client.get("/js/app.js").status_code == 200
+
+
 def test_structure_crud(client, structure):
     sid = structure["id"]
     assert client.get("/api/structures").json()[0]["name"] == "Diyarbakır Surları"
