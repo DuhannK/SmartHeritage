@@ -26,20 +26,48 @@ def demo_session():
     engine = make_engine("sqlite://", poolclass=StaticPool)
     Base.metadata.create_all(engine)
     db = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)()
-    structure = seed(db, NOW)
+    structures = seed(db, NOW)
     db.commit()
-    return db, structure
+    return db, structures[0]
 
 
 def priority_table(db, structure) -> pd.DataFrame:
     items = assessment.priorities(db, structure.components, NOW)
     by_damage = sorted(items, key=lambda i: (-i["d"], i["component_id"]))
     damage_rank = {item["component_id"]: rank for rank, item in enumerate(by_damage, start=1)}
+    v1_scores = v1_priority_scores(db, structure)
+    by_v1 = sorted(items, key=lambda i: (-v1_scores[i["component_id"]], i["component_id"]))
+    v1_rank = {item["component_id"]: rank for rank, item in enumerate(by_v1, start=1)}
     return pd.DataFrame(
-        [{"Sıra": i["rank"], "Bileşen": i["component_name"], "Risk": i["r"], "Kronik": i["r_chronic"],
-          "Sismik": i["s"], "Hasar (D)": i["d"], "Sınıf": i["risk_class"],
-          "Yalnızca hasara göre sıra": damage_rank[i["component_id"]]} for i in items]
+        [{"Sıra": i["rank"], "Bileşen": i["component_name"], "Ana puan": i["r"], "Sınıf": i["risk_class"],
+          "Hasar (D)": i["d"], "Deprem riski (VIII)": i["s"], "Deprem dahil": i["r_combined"],
+          "v1 sırası": v1_rank[i["component_id"]], "Yalnızca hasara göre sıra": damage_rank[i["component_id"]]}
+         for i in items]
     )
+
+
+def v1_priority_scores(db, structure) -> dict:
+    """v1'in sıralama puanı, karşılaştırma için: 30 günlük çevre, 90 günlük artış eğilimi
+    ve deprem riskinin her zaman eklendiği kırpılmamış Öklid normu."""
+    import math
+
+    from app.config import V1_PARAMS
+    from app.services import risk_engine, seismic
+
+    scores = {}
+    for component in structure.components:
+        result, _ = assessment.compute(db, component, NOW, params=V1_PARAMS)
+        past = assessment.damage_inputs(component, NOW - timedelta(days=90))
+        has_past = any(o.observed_at <= NOW - timedelta(days=90) for d in component.damages for o in d.observations)
+        trend = 0.0
+        if has_past:
+            trend = max(0.0, min(100.0, 100.0 * (result.d - risk_engine.damage_score(past, V1_PARAMS)) / 30.0))
+        t = 0.6 * trend + 0.4 * result.t_parts["bakim"]
+        r, _ = risk_engine.chronic_risk(result.d, result.e, t, V1_PARAMS)
+        s, _ = seismic.seismic_score(structure.scenario_intensity,
+                                     V1_PARAMS.typology_vulnerability[component.masonry_typology], result.d, V1_PARAMS)
+        scores[component.id] = math.hypot(r, s)
+    return scores
 
 
 def history(db, structure) -> pd.DataFrame:
@@ -51,8 +79,8 @@ def history(db, structure) -> pd.DataFrame:
             moment = NOW - timedelta(days=back)
             result, _ = assessment.compute(db, component, moment)
             rows.append({"Bileşen": component.name, "Tarih": moment.date(), "D": result.d, "E": result.e,
-                         "T": result.t, "Kronik": result.r_chronic, "Sismik": result.s, "Risk": result.r,
-                         "Sınıf": result.risk_class})
+                         "T": result.t, "Risk": result.r, "Sınıf": result.risk_class,
+                         "Deprem riski": result.s, "Deprem dahil": result.r_combined})
     return pd.DataFrame(rows)
 
 
@@ -71,7 +99,7 @@ def history_figure(frame: pd.DataFrame):
         ax.annotate(f"{label} eşiği", (frame["Tarih"].min(), level), xytext=(2, 3), textcoords="offset points",
                     fontsize=8, color=common.INK_2)
     ax.set_ylim(0, 100)
-    ax.set_ylabel("Risk puanı")
+    ax.set_ylabel("Ana risk puanı (deprem hariç)")
     ax.grid(False)
     ax.margins(x=0.02)
     import matplotlib.dates as mdates
@@ -92,13 +120,17 @@ def run() -> str:
     wide = quarterly.pivot(index="Tarih", columns="Bileşen", values="Risk")[TRACKED].reset_index()
     wide["Tarih"] = wide["Tarih"].map(lambda d: d.strftime("%d.%m.%Y"))
     changed = int((priorities["Sıra"] != priorities["Yalnızca hasara göre sıra"]).sum())
+    changed_v1 = int((priorities["Sıra"] != priorities["v1 sırası"]).sum())
     db.close()
     return "\n\n".join(
         [
             "## Deney 2 – Bakım önceliğinin belirlenmesi",
-            f"Diyarbakır Surları sentetik örnek verisi, {NOW:%d.%m.%Y} itibarıyla; senaryo deprem şiddeti VIII.",
+            f"Diyarbakır Surları sentetik örnek verisi, {NOW:%d.%m.%Y} itibarıyla. Sıralama ana puana göredir; "
+            "deprem riski (senaryo şiddeti VIII) ayrı sütunda gösterilir.",
             common.save_table(priorities, "tablo_deney2_oncelik", digits=1),
-            f"{len(priorities)} bileşenin {changed} tanesinde önerilen sıra, yalnızca hasar puanına göre sıradan farklıdır.",
+            f"{len(priorities)} bileşenin {changed} tanesinde v2 sırası yalnızca hasar puanına göre sıradan, "
+            f"{changed_v1} tanesinde v1 sırasından farklıdır. v1'de deprem riski sıralamaya her zaman katıldığı için "
+            "hasarı az ama kırılgan bileşenler öne çıkıyordu; v2'de bakım önceliği deprem senaryosundan bağımsızdır.",
             "## Deney 3 – Zamana bağlı değişimin izlenmesi",
             f"Dört bileşenin son {HISTORY_DAYS} gündeki risk puanı ({STEP_DAYS} günde bir hesaplandı; tabloda 90 günde bir).",
             common.save_table(wide, "tablo_deney3_ozet", digits=1),

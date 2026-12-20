@@ -1,0 +1,10 @@
+﻿Özellik,Denenen,Sağlanan,Başarı
+Puanlar 0–100 aralığında,20000,20000,"%100,0"
+Şiddet artınca ana puan azalmaz,20000,20000,"%100,0"
+Yeni hasar eklenince D azalmaz,20000,20000,"%100,0"
+D en büyük tekil hasardan küçük değil,20000,20000,"%100,0"
+E artınca ana puan azalmaz,20000,20000,"%100,0"
+T artınca ana puan azalmaz,20000,20000,"%100,0"
+Deprem şiddeti artınca deprem dahil puan azalmaz,20000,20000,"%100,0"
+Deprem senaryosu ana puanı değiştirmez,20000,20000,"%100,0"
+Puan artınca sınıf düşmez,20000,20000,"%100,0"

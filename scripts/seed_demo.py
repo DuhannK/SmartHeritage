@@ -1,12 +1,12 @@
-"""Diyarbakır Surları için SENTETİK örnek veri yükler.
+"""Diyarbakır Surları ve Diyarbakır Ulu Camii için SENTETİK örnek veri yükler.
 
 Kullanım:
     python -m scripts.seed_demo            (veritabanı boşsa yükler)
     python -m scripts.seed_demo --reset    (tüm veriyi silip yeniden yükler)
 
-Bileşen adları gerçektir; hasarlar, ölçümler, bakım kayıtları, yığma tipi atamaları ve
-deprem senaryosu tamamen sentetiktir ve veritabanında "sentetik" olarak işaretlenir.
-Gerçek saha ölçümü değildir.
+Yapı ve bileşen adları gerçektir; hasarlar, ölçümler, bakım kayıtları, yığma tipi
+atamaları ve deprem senaryosu tamamen sentetiktir ve veritabanında "sentetik" olarak
+işaretlenir. Gerçek saha ölçümü değildir.
 """
 from __future__ import annotations
 
@@ -28,7 +28,7 @@ SEED = 2026
 NOTE = "Sentetik örnek veri; gerçek saha ölçümü değildir."
 
 # ad, tür, yığma tipi, ek nem, hasarlar [(tür, [(gün önce, şiddet), ...])], bakımlar [(gün önce, tür)]
-COMPONENTS = [
+WALL_COMPONENTS = [
     ("Dağ Kapı", "kapı", "masif_tas", 0,
      [("yuzey_asinmasi", [(520, 2), (300, 2), (90, 3)]), ("renk_degisimi", [(400, 2), (60, 2)])],
      [(700, "restorasyon"), (200, "bakim")]),
@@ -64,73 +64,109 @@ COMPONENTS = [
 ]
 
 
+MOSQUE_COMPONENTS = [
+    ("Minare", "minare", "basit_tas", 0,
+     [("yapisal_catlak", [(400, 1), (200, 2), (30, 2)]), ("yuzey_asinmasi", [(400, 2)])],
+     [(800, "restorasyon")]),
+    ("Harim cephesi", "cephe", "masif_tas", 0,
+     [("renk_degisimi", [(300, 1), (60, 2)])],
+     [(100, "bakim")]),
+    ("Avlu revakları", "revak", "basit_tas", 6,
+     [("nem_rutubet", [(450, 2), (240, 3), (50, 3)]), ("biyolojik_olusum", [(240, 1), (50, 2)])],
+     [(600, "bakim")]),
+    ("Doğu avlu cephesi", "cephe", "masif_tas", 2,
+     [("yuzey_asinmasi", [(350, 1)])],
+     [(200, "bakim")]),
+    ("Şadırvan", "diğer", "basit_tas", 12,
+     [("nem_rutubet", [(500, 2), (300, 3), (90, 4)]), ("malzeme_kaybi", [(300, 2), (90, 3)])],
+     []),
+]
+
+STRUCTURES = [
+    (
+        {
+            "name": "Diyarbakır Surları",
+            "location": "Sur, Diyarbakır",
+            "latitude": 37.911,
+            "longitude": 40.238,
+            "period": "Roma, Bizans, Artuklu, Osmanlı dönemleri",
+            "description": f"Bazalt taşından yapılmış kent surları. {NOTE}",
+            "materials": "Bazalt taş, kireç harcı",
+            "scenario_intensity": 8,
+        },
+        WALL_COMPONENTS,
+        ["İçkale Duvar Segmenti"],
+    ),
+    (
+        {
+            "name": "Diyarbakır Ulu Camii",
+            "location": "Sur, Diyarbakır",
+            "latitude": 37.910,
+            "longitude": 40.236,
+            "period": "Selçuklu dönemi (11. yüzyıl) ve sonraki onarımlar",
+            "description": f"Avlulu, minareli tarihî cami. {NOTE}",
+            "materials": "Bazalt taş, kireç harcı",
+            "scenario_intensity": 8,
+        },
+        MOSQUE_COMPONENTS,
+        ["Minare"],
+    ),
+]
+
+
 def has_data(db) -> bool:
     return db.scalar(select(models.Structure.id).limit(1)) is not None
 
 
-def seed(db, now: datetime) -> models.Structure:
-    rng = random.Random(SEED)
-    structure = models.Structure(
-        name="Diyarbakır Surları",
-        location="Sur, Diyarbakır",
-        latitude=37.911,
-        longitude=40.238,
-        period="Roma, Bizans, Artuklu, Osmanlı dönemleri",
-        description=f"Bazalt taşından yapılmış kent surları. {NOTE}",
-        materials="Bazalt taş, kireç harcı",
-        scenario_intensity=8,
+def _add_component(structure, spec, now: datetime, rng: random.Random) -> None:
+    name, kind, typology, humidity_offset, damages, maintenance = spec
+    component = models.Component(
+        name=name,
+        component_type=kind,
+        masonry_typology=typology,
+        description=f"Yığma tipi ataması sentetiktir. {NOTE}",
     )
-    db.add(structure)
+    structure.components.append(component)
 
-    for name, kind, typology, humidity_offset, damages, maintenance in COMPONENTS:
-        component = models.Component(
-            name=name,
-            component_type=kind,
-            masonry_typology=typology,
-            description=f"Yığma tipi ataması sentetiktir. {NOTE}",
+    for type_code, observations in damages:
+        damage = models.Damage(type_code=type_code, description=NOTE, data_source="sentetik")
+        for days_ago, severity in observations:
+            damage.observations.append(
+                models.DamageObservation(observed_at=now - timedelta(days=days_ago), severity=severity, phase="tani")
+            )
+        component.damages.append(damage)
+
+    for days_ago, kind_of_work in maintenance:
+        component.maintenance_records.append(
+            models.MaintenanceRecord(
+                performed_at=now - timedelta(days=days_ago),
+                kind=kind_of_work,
+                description=NOTE,
+                materials_used="Kireç harcı" if kind_of_work == "restorasyon" else None,
+                phase="mudahale" if kind_of_work == "restorasyon" else "bakim",
+                data_source="sentetik",
+            )
         )
-        structure.components.append(component)
 
-        for type_code, observations in damages:
-            damage = models.Damage(type_code=type_code, description=NOTE, data_source="sentetik")
-            for days_ago, severity in observations:
-                damage.observations.append(
-                    models.DamageObservation(
-                        observed_at=now - timedelta(days=days_ago), severity=severity, phase="tani"
-                    )
-                )
-            component.damages.append(damage)
-
-        for days_ago, kind_of_work in maintenance:
-            component.maintenance_records.append(
-                models.MaintenanceRecord(
-                    performed_at=now - timedelta(days=days_ago),
-                    kind=kind_of_work,
-                    description=NOTE,
-                    materials_used="Kireç harcı" if kind_of_work == "restorasyon" else None,
-                    phase="mudahale" if kind_of_work == "restorasyon" else "bakim",
+    start = (now - timedelta(days=HISTORY_DAYS)).replace(minute=0, second=0, microsecond=0)
+    for day in range(HISTORY_DAYS + 1):
+        for hour in climate.READING_HOURS:
+            moment = (start + timedelta(days=day)).replace(hour=hour)
+            if moment > now:
+                continue
+            component.measurements.append(
+                models.Measurement(
+                    measured_at=moment,
+                    temperature_c=climate.temperature(moment, rng),
+                    humidity_pct=climate.humidity(moment, rng, humidity_offset),
+                    source="simulator",
                     data_source="sentetik",
                 )
             )
 
-        start = (now - timedelta(days=HISTORY_DAYS)).replace(minute=0, second=0, microsecond=0)
-        for day in range(HISTORY_DAYS + 1):
-            for hour in climate.READING_HOURS:
-                moment = (start + timedelta(days=day)).replace(hour=hour)
-                if moment > now:
-                    continue
-                component.measurements.append(
-                    models.Measurement(
-                        measured_at=moment,
-                        temperature_c=climate.temperature(moment, rng),
-                        humidity_pct=climate.humidity(moment, rng, humidity_offset),
-                        source="simulator",
-                        data_source="sentetik",
-                    )
-                )
-    db.flush()
 
-    # Sentetik senaryo depremi: 12 gün önce, şiddet VII
+def _add_scenario_event(db, structure, now: datetime, damaged: list[str]) -> None:
+    """Sentetik senaryo depremi (12 gün önce, şiddet VII), denetim sırası ve bulunan hasar."""
     occurred = now - timedelta(days=12)
     event = models.SeismicEvent(
         occurred_at=occurred, intensity=7, description=f"Senaryo depremi. {NOTE}", data_source="sentetik"
@@ -144,7 +180,6 @@ def seed(db, now: datetime) -> models.Structure:
         )
         for c in structure.components
     ]
-    by_id = {c.id: c for c in structure.components}
     for position, item in enumerate(inspection_queue(inputs, event.intensity)):
         flag = models.SeismicFlag(
             component_id=item.component_id,
@@ -158,38 +193,55 @@ def seed(db, now: datetime) -> models.Structure:
         event.flags.append(flag)
     db.flush()
 
-    # Denetimde bulunan sentetik deprem hasarı
-    wall = next(c for c in structure.components if c.name == "İçkale Duvar Segmenti")
-    quake_damage = models.Damage(
-        type_code="yapisal_catlak",
-        description=f"Deprem sonrası denetimde tespit edildi. {NOTE}",
-        seismic_event_id=event.id,
-        data_source="sentetik",
-    )
-    quake_damage.observations.append(
-        models.DamageObservation(observed_at=occurred + timedelta(days=2), severity=3, phase="tani")
-    )
-    wall.damages.append(quake_damage)
+    for component in structure.components:
+        if component.name not in damaged:
+            continue
+        quake_damage = models.Damage(
+            type_code="yapisal_catlak",
+            description=f"Deprem sonrası denetimde tespit edildi. {NOTE}",
+            seismic_event_id=event.id,
+            data_source="sentetik",
+        )
+        quake_damage.observations.append(
+            models.DamageObservation(observed_at=occurred + timedelta(days=2), severity=3, phase="tani")
+        )
+        component.damages.append(quake_damage)
 
-    for component in by_id.values():
-        assessment.snapshot(db, component, now)
-    return structure
+
+def seed(db, now: datetime) -> list[models.Structure]:
+    """Örnek yapıları yükler; ilk sıradaki Diyarbakır Surları'dır."""
+    rng = random.Random(SEED)
+    structures = []
+    for fields, components, damaged in STRUCTURES:
+        structure = models.Structure(**fields)
+        db.add(structure)
+        for spec in components:
+            _add_component(structure, spec, now, rng)
+        db.flush()
+        _add_scenario_event(db, structure, now, damaged)
+        structures.append(structure)
+    db.flush()
+    for structure in structures:
+        for component in structure.components:
+            assessment.snapshot(db, component, now)
+    return structures
 
 
 def main() -> None:
-    reset = "--reset" in sys.argv
-    init_db()
-    if reset:
+    if "--reset" in sys.argv:
+        from app import models as _models  # noqa: F401  (tabloların kaydı için)
+
         Base.metadata.drop_all(engine)
-        Base.metadata.create_all(engine)
+    init_db()
     with SessionLocal() as db:
         if has_data(db):
             print("Veritabanında kayıt var. Silip yeniden yüklemek için: python -m scripts.seed_demo --reset")
             return
-        structure = seed(db, datetime.now())
+        structures = seed(db, datetime.now())
         db.commit()
-        measurements = sum(len(c.measurements) for c in structure.components)
-        print(f"Yüklendi: 1 yapı, {len(structure.components)} bileşen, {measurements} ölçüm (tümü sentetik).")
+        components = [c for s in structures for c in s.components]
+        measurements = sum(len(c.measurements) for c in components)
+        print(f"Yüklendi: {len(structures)} yapı, {len(components)} bileşen, {measurements} ölçüm (tümü sentetik).")
 
 
 if __name__ == "__main__":

@@ -293,3 +293,86 @@ dialog h2 { margin-bottom: 1rem; }
 @media (prefers-reduced-motion: reduce) {
   #toast { transition: none; }
 }
+
+/* ---------------------------------------------------------------- v2 eklemeleri */
+
+h3 { font-size: 1rem; margin: 1rem 0 0.5rem; font-weight: 700; }
+.muted { color: var(--ink-3); }
+.note { color: var(--ink-2); font-size: 0.85rem; max-width: 75ch; margin: 0.6rem 0 0; }
+button.danger-fill { background: var(--risk-4); border-color: var(--risk-4); color: #fff; }
+button.danger-fill:hover { background: #a32626; }
+.row-actions { white-space: nowrap; }
+.row-actions button + button { margin-left: 0.3rem; }
+
+.block[data-kind="minare"] .block-stone { height: 112px; }
+.block[data-kind="revak"] .block-stone { height: 56px; }
+
+/* ne olur? deprem senaryosu */
+.scenario {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem 1rem;
+  padding: 0.75rem 1rem;
+  border: 1px dashed var(--rule);
+  border-radius: 6px;
+  margin-bottom: 0.4rem;
+}
+.scenario.on { border: 2px solid var(--series-2); background: #fdf3ee; }
+.scenario label { font-weight: 600; }
+.scenario input[type="range"] { width: min(260px, 60vw); accent-color: var(--dicle); }
+.scenario output { font-weight: 700; min-width: 6.5rem; }
+.scenario .note { flex-basis: 100%; margin: 0; }
+
+/* sınıf dağılımı çubuğu */
+.classbar { display: inline-flex; width: 140px; height: 12px; gap: 2px; vertical-align: middle; }
+.classbar span { background: var(--cap); min-width: 4px; }
+.classbar span:first-child { border-radius: 3px 0 0 3px; }
+.classbar span:last-child { border-radius: 0 3px 3px 0; }
+
+/* fotoğraflar */
+.gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 1rem; }
+.gallery figure { margin: 0; }
+.gallery img {
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  object-fit: cover;
+  border-radius: 4px;
+  background: var(--page);
+  display: block;
+}
+.gallery figcaption { font-size: 0.85rem; padding-top: 0.35rem; }
+.gallery figcaption small { display: block; color: var(--ink-2); margin-bottom: 0.3rem; }
+
+/* hasar ayrıntıları */
+tbody.damage tr.detail td { background: #f6f7f8; padding: 0.75rem 1rem 1rem; }
+tbody.damage + tbody.damage tr:first-child td { border-top: 1px solid var(--rule); }
+table.inner { font-size: 0.9rem; }
+table.inner th { border-bottom-width: 1px; }
+
+.score-row { align-items: stretch; }
+.score-row .score { flex-wrap: wrap; }
+
+/* yazdırılabilir rapor */
+.report h1 { font-size: 1.8rem; }
+.report-facts { display: grid; grid-template-columns: max-content 1fr; gap: 0.3rem 1.2rem; margin: 1rem 0 0; }
+.report-facts dt { color: var(--ink-2); }
+.report-facts dd { margin: 0; }
+.report-component { padding: 0.6rem 0; border-bottom: 1px solid var(--rule); }
+.report-component:last-child { border-bottom: 0; }
+.report-component h3 { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem; margin: 0 0 0.3rem; }
+.report-component h3 .meta { margin: 0; font-weight: 400; }
+.name-cell { min-width: 11rem; }
+.report-component p { margin: 0.3rem 0; max-width: 90ch; }
+
+@media print {
+  @page { size: A4; margin: 15mm; }
+  body { background: #fff; font-size: 10.5pt; }
+  .topbar, .foot, .no-print, #toast { display: none !important; }
+  main { padding: 0; max-width: none; }
+  .panel { border: 0; padding: 0; margin: 0 0 1.2rem; }
+  .report-component, tr { break-inside: avoid; }
+  h2 { break-after: avoid; }
+  a { color: inherit; text-decoration: none; }
+  .risk::before { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+}

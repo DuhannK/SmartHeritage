@@ -79,7 +79,7 @@ def single_events() -> pd.DataFrame:
             "Hasar gören (derece ≥ 2)": common.tr(mean["base"], 2),
             "Göçen": common.tr(mean["collapsed"], 2),
             f"İlk {TOP_K} isabeti: denetim sırası": common.tr(mean["queue"], 2),
-            f"İlk {TOP_K} isabeti: kronik risk sırası": common.tr(mean["chronic"], 2),
+            f"İlk {TOP_K} isabeti: ana puan sırası": common.tr(mean["chronic"], 2),
             f"İlk {TOP_K} isabeti: rastgele sıra": common.tr(mean["random"], 2),
             "İşaretlenip hasarsız çıkan": common.tr(mean["false_alarm"], 2),
             "İşaretlenmeyip hasar gören": common.tr(mean["missed"], 2),
@@ -120,7 +120,7 @@ def figure(table: pd.DataFrame):
 
     part = table[table["Senaryo"].str.startswith(("S1", "S2", "S3"))]
     columns = [c for c in table.columns if c.startswith(f"İlk {TOP_K} isabeti")]
-    labels = ["Denetim sırası (beklenen hasar)", "Kronik risk sırası", "Rastgele sıra"]
+    labels = ["Denetim sırası (beklenen hasar)", "Ana puan sırası", "Rastgele sıra"]
     fig, ax = plt.subplots(figsize=(7.5, 3.6))
     width = 0.25
     for index, (column, label, color) in enumerate(zip(columns, labels, common.SERIES)):

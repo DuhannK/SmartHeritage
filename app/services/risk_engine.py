@@ -1,4 +1,4 @@
-"""Risk motoru: D, E, T, kronik risk, toplam risk ve sınıflandırma.
+"""Risk motoru: D, E, T, ana (kronik) risk, deprem senaryosu riski ve sınıflandırma.
 
 Bu modül veritabanına dokunmaz; yalnızca saf fonksiyonlar içerir. API de simülatör de
 aynı fonksiyonları çağırır, böylece uygulama ile deneyler arasında fark oluşmaz.
@@ -23,6 +23,8 @@ FLAG_NO_TREND_DATA = "egilim_verisi_yetersiz"
 FLAG_NO_MAINTENANCE = "bakim_kaydi_yok"
 FLAG_NO_SEISMIC_SCENARIO = "sismik_senaryo_yok"
 FLAG_SEVERITY_GUARD = "siddet_koruma_kurali"
+FLAG_COLLAPSE = "agir_yapisal_hasar"
+FLAG_SEISMIC_DOMINANT = "deprem_senaryosu_baskin"
 
 
 @dataclass(frozen=True)
@@ -57,17 +59,18 @@ class RiskResult:
     d: float
     e: Optional[float]
     t: float
-    s: float
-    mu_d: Optional[float]
-    r_chronic: float
-    r_raw: float  # kırpılmamış Öklid normu; sıralama için
-    r: float  # 0–100
+    r: float  # ana risk puanı (kronik risk), 0–100; bakım önceliği ve sınıf bundan
     risk_class: str
-    contributions: dict  # {"hasar": .., "cevre": .., "zaman": ..} kronik riske katkılar
+    contributions: dict  # {"hasar": .., "cevre": .., "zaman": ..} ana puana katkılar
     e_parts: dict
     t_parts: dict
+    s: float  # deprem senaryosu riski, 0–100 (senaryo yoksa 0)
+    mu_d: Optional[float]  # senaryo depreminde beklenen hasar derecesi (0–5)
+    scenario_intensity: Optional[float]
+    r_combined: float  # kronik ve deprem riskinin birleşimi, 0–100
+    combined_class: str
     flags: tuple[str, ...]
-    params_version: str = field(default="v1")
+    params_version: str = field(default="v2")
 
 
 def _clamp(x: float, lo: float = 0.0, hi: float = 100.0) -> float:
@@ -178,21 +181,28 @@ def environmental_score(
 
 def temporal_score(
     d_now: float,
-    d_past: Optional[float],
+    d_base: Optional[float],
+    elapsed_days: Optional[float],
     months_since_maintenance: Optional[float],
     params: RiskParams = DEFAULT_PARAMS,
 ) -> TimeResult:
     """Zamansal puan: T = w_trend × Eğilim + w_maintenance × Bakım.
 
-    d_past: `trend_window_days` gün önceki hasar puanı; o tarihte kayıt yoksa None.
+    Eğilim = hasar puanının yıllık artış hızı: (D_şimdi − D_başlangıç) / geçen yıl.
+    d_base: karşılaştırma anındaki hasar puanı (en fazla `trend_window_days` önce, ya da
+    ilk gözlem anı); elapsed_days: o andan bu yana geçen gün. Geçmiş `trend_min_days`
+    günden kısaysa eğilim hesaplanmaz ve işaretlenir.
     months_since_maintenance: hiç bakım kaydı yoksa None.
     """
     flags = []
-    if d_past is None:
+    if d_now <= 0 and d_base is None:
+        trend = 0.0  # hiç hasar kaydı yok: izlenecek bir artış da yok
+    elif d_base is None or elapsed_days is None or elapsed_days < params.trend_min_days:
         trend = 0.0
         flags.append(FLAG_NO_TREND_DATA)
     else:
-        trend = _clamp(100.0 * (d_now - d_past) / params.trend_max_increase)
+        rate_per_year = (d_now - d_base) * 365.0 / elapsed_days
+        trend = _clamp(100.0 * rate_per_year / params.trend_max_rate_per_year)
 
     if months_since_maintenance is None:
         maintenance = 100.0
@@ -234,35 +244,50 @@ def chronic_risk(
     return sum(contributions.values()), contributions
 
 
-def total_risk(r_chronic: float, s: float) -> tuple[float, float]:
-    """Kronik ve sismik riskin Öklid normu: (kırpılmamış, 0–100'e kırpılmış)."""
-    raw = math.hypot(r_chronic, s)
-    return raw, min(100.0, raw)
+def combined_risk(r_chronic: float, s: float) -> float:
+    """Kronik ve deprem riskinin Öklid normu, 0–100'e kırpılmış (Sevieri vd., 2020)."""
+    return min(100.0, math.hypot(r_chronic, s))
 
 
 def _class_rank(name: str) -> int:
     return [c[0] for c in RISK_CLASSES].index(name)
 
 
+def score_class(r: float) -> str:
+    return next(c for c, lower in RISK_CLASSES if r >= lower)
+
+
 def classify(
-    r: float, max_severity: int = 0, params: RiskParams = DEFAULT_PARAMS
-) -> tuple[str, bool]:
-    """Risk sınıfı ve koruma kuralının devreye girip girmediği."""
-    name = next(c for c, lower in RISK_CLASSES if r >= lower)
-    if (
-        params.severity_guard_enabled
-        and max_severity >= params.severity_guard_level
-        and _class_rank(name) > _class_rank(params.severity_guard_min_class)
-    ):
-        return params.severity_guard_min_class, True
-    return name, False
+    r: float, damages: Sequence[DamageInput] = (), params: RiskParams = DEFAULT_PARAMS
+) -> tuple[str, list[str]]:
+    """Risk sınıfı ve devreye giren kurallar.
+
+    - Tek başına `collapse_item_score` puana ulaşan hasar (ör. şiddet 5 yapısal çatlak)
+      sınıfı "Kritik" yapar.
+    - Yapısal türde (`severity_guard_types`) şiddeti `severity_guard_level` olan hasar
+      sınıfı en az `severity_guard_min_class` yapar.
+    """
+    name = score_class(r)
+    rules = []
+    if any(damage_item_score(dmg, params) >= params.collapse_item_score for dmg in damages):
+        if name != "Kritik":
+            rules.append(FLAG_COLLAPSE)
+        return "Kritik", rules
+    guard = params.severity_guard_enabled and any(
+        dmg.severity >= params.severity_guard_level and dmg.type_code in params.severity_guard_types
+        for dmg in damages
+    )
+    if guard and _class_rank(name) > _class_rank(params.severity_guard_min_class):
+        return params.severity_guard_min_class, [FLAG_SEVERITY_GUARD]
+    return name, rules
 
 
 def assess(
     damages: Sequence[DamageInput],
     readings: Iterable[Reading],
     as_of: datetime,
-    d_past: Optional[float],
+    d_base: Optional[float],
+    elapsed_days: Optional[float],
     months_since_maintenance: Optional[float],
     base_vulnerability: float,
     scenario_intensity: Optional[float],
@@ -271,34 +296,34 @@ def assess(
     """Bir bileşenin `as_of` anındaki tam risk değerlendirmesi."""
     d = damage_score(damages, params)
     env = environmental_score(readings, as_of, params)
-    tim = temporal_score(d, d_past, months_since_maintenance, params)
-    r_chronic, contributions = chronic_risk(d, env.value, tim.value, params)
+    tim = temporal_score(d, d_base, elapsed_days, months_since_maintenance, params)
+    r, contributions = chronic_risk(d, env.value, tim.value, params)
+    risk_class, rules = classify(r, damages, params)
 
     s, mu_d = seismic_score(scenario_intensity, base_vulnerability, d, params)
-    r_raw, r = total_risk(r_chronic, s)
+    r_combined = combined_risk(r, s)
+    combined_class, _ = classify(r_combined, damages, params)
 
-    max_severity = max((dmg.severity for dmg in damages), default=0)
-    risk_class, guard_applied = classify(r, max_severity, params)
-
-    flags = list(env.flags) + list(tim.flags)
+    flags = list(env.flags) + list(tim.flags) + rules
     if scenario_intensity is None:
         flags.append(FLAG_NO_SEISMIC_SCENARIO)
-    if guard_applied:
-        flags.append(FLAG_SEVERITY_GUARD)
+    elif s > r:
+        flags.append(FLAG_SEISMIC_DOMINANT)
 
     return RiskResult(
         d=d,
         e=env.value,
         t=tim.value,
-        s=s,
-        mu_d=mu_d,
-        r_chronic=r_chronic,
-        r_raw=r_raw,
         r=r,
         risk_class=risk_class,
         contributions=contributions,
         e_parts=env.parts,
         t_parts=tim.parts,
+        s=s,
+        mu_d=mu_d,
+        scenario_intensity=scenario_intensity,
+        r_combined=r_combined,
+        combined_class=combined_class,
         flags=tuple(flags),
         params_version=params.version,
     )

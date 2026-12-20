@@ -1,5 +1,8 @@
-"""Deney 6: önerilen yöntem ile "yalnızca hasar" yönteminin karşılaştırması,
-ağırlık duyarlılığı ve sınıf dağılımı. Tümü bozulma simülatörü üzerinde çalışır.
+"""Deney 6: v1, v2 ve "yalnızca hasar" yöntemlerinin karşılaştırması, ağırlık
+duyarlılığı ve sınıf dağılımı. Tümü bozulma simülatörü üzerinde çalışır.
+
+Yöntem: v2'nin tanımları ve ağırlıkları yalnızca AYAR tohumlarında (100–119) incelendi;
+karşılaştırma tabloları bunlardan bağımsız SINAMA tohumlarında (0–19) üretilir.
 
 Sonuçlar sentetik veriye dayanır; algoritmanın teknik davranışını gösterir, gerçek
 yapılarda hasar tahmin doğruluğu hakkında kanıt değildir.
@@ -9,32 +12,38 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
-from app.config import DEFAULT_PARAMS, RISK_CLASSES
+from app.config import DEFAULT_PARAMS, RISK_CLASSES, V1_PARAMS
 from app.services import risk_engine, seismic
+from app.services.risk_engine import DamageInput
 from experiments import common
-from simulator.degradation import SimConfig, assessment_days, chronic_score, features, simulate
+from simulator.degradation import SIM_DAMAGE_TYPE, SimConfig, assessment_days, chronic_score, features, simulate
 
-N_SEEDS = 20
+TEST_SEEDS = range(0, 20)
+TUNING_SEEDS = range(100, 120)
+N_SEEDS = len(TEST_SEEDS)
 TOP_K = 5
 SCENARIOS = {
     "Çevre ve bakım etkili": SimConfig(),
     "Kontrol (etkisiz)": SimConfig(env_sensitivity=0.0, maintenance_sensitivity=0.0),
 }
 P = DEFAULT_PARAMS
+V1 = (V1_PARAMS.w_damage, V1_PARAMS.w_env, V1_PARAMS.w_time, "v1")
+V2 = (P.w_damage, P.w_env, P.w_time, "v2")
 METHODS = {
-    "Önerilen (hasar + çevre + zaman)": (P.w_damage, P.w_env, P.w_time),
-    "Yalnızca hasar": (1.0, 0.0, 0.0),
-    "Hasar + çevre": (P.w_damage / (P.w_damage + P.w_env), P.w_env / (P.w_damage + P.w_env), 0.0),
-    "Hasar + zaman": (P.w_damage / (P.w_damage + P.w_time), 0.0, P.w_time / (P.w_damage + P.w_time)),
+    "v2 (önerilen)": V2,
+    "v1 (ilk sürüm)": V1,
+    "Yalnızca hasar": (1.0, 0.0, 0.0, "v2"),
+    "v2: hasar + çevre": (P.w_damage / (P.w_damage + P.w_env), P.w_env / (P.w_damage + P.w_env), 0.0, "v2"),
+    "v2: hasar + zaman": (P.w_damage / (P.w_damage + P.w_time), 0.0, P.w_time / (P.w_damage + P.w_time), "v2"),
 }
-PROPOSED, BASELINE = "Önerilen (hasar + çevre + zaman)", "Yalnızca hasar"
+PROPOSED, PREVIOUS, BASELINE = "v2 (önerilen)", "v1 (ilk sürüm)", "Yalnızca hasar"
 
 
-def build_frames(n_seeds: int = N_SEEDS) -> dict:
+def build_frames(seeds=TEST_SEEDS) -> dict:
     """Her senaryo için {çalıştırmalar, özellik tablosu}."""
     data = {}
     for name, config in SCENARIOS.items():
-        runs = [simulate(config, seed) for seed in range(n_seeds)]
+        runs = [simulate(config, seed) for seed in seeds]
         data[name] = {"runs": runs, "frame": pd.concat([features(r) for r in runs], ignore_index=True)}
     return data
 
@@ -102,20 +111,22 @@ def comparison(data: dict) -> tuple[pd.DataFrame, pd.DataFrame, dict]:
 
     differences = []
     for scenario in data:
-        a, b = per_seed[(scenario, PROPOSED)], per_seed[(scenario, BASELINE)]
-        for column, label, digits in [("auc", "AUC", 3), ("spearman", "Spearman", 3),
-                                      ("precision", f"İlk {TOP_K} isabeti", 3), ("lead_days", "Erken uyarı (gün)", 1)]:
-            mean, low, high = common.paired_ci(a[column], b[column])
-            differences.append(
-                {
-                    "Senaryo": scenario,
-                    "Ölçüt": label,
-                    "Fark (önerilen − yalnızca hasar)": common.tr(mean, digits),
-                    "%95 güven aralığı": f"{common.tr(low, digits)} ile {common.tr(high, digits)}",
-                    "Önerilenin daha iyi olduğu tohum": f"{int((a[column] > b[column]).sum())}/{len(a)}",
-                    "Fark sıfırdan ayrılıyor mu": bool(low > 0 or high < 0),
-                }
-            )
+        for other, label_other in [(BASELINE, "yalnızca hasar"), (PREVIOUS, "v1")]:
+            a, b = per_seed[(scenario, PROPOSED)], per_seed[(scenario, other)]
+            for column, label, digits in [("auc", "AUC", 3), ("spearman", "Spearman", 3),
+                                          ("precision", f"İlk {TOP_K} isabeti", 3), ("lead_days", "Erken uyarı (gün)", 1)]:
+                mean, low, high = common.paired_ci(a[column], b[column])
+                differences.append(
+                    {
+                        "Senaryo": scenario,
+                        "Karşılaştırma": f"v2 − {label_other}",
+                        "Ölçüt": label,
+                        "Fark": common.tr(mean, digits),
+                        "%95 güven aralığı": f"{common.tr(low, digits)} ile {common.tr(high, digits)}",
+                        "v2'nin daha iyi olduğu tohum": f"{int((a[column] > b[column]).sum())}/{len(a)}",
+                        "Fark sıfırdan ayrılıyor mu": bool(low > 0 or high < 0),
+                    }
+                )
     return pd.DataFrame(summary), pd.DataFrame(differences), per_seed
 
 
@@ -124,28 +135,28 @@ def comparison_figure(per_seed: dict):
     import matplotlib.pyplot as plt
 
     scenarios = list(SCENARIOS)
-    fig, axes = plt.subplots(1, 2, figsize=(9, 3.6))
+    shown = [(PREVIOUS, common.SERIES[1]), (BASELINE, common.SERIES[3]), (PROPOSED, common.SERIES[0])]
+    fig, axes = plt.subplots(1, 2, figsize=(9.5, 3.8))
     for ax, (column, title, limits) in zip(axes, [("auc", "AUC (yakında bozulacak bileşeni ayırt etme)", (0.0, 1.08)),
-                                                   ("lead_days", "Erken uyarı süresi (gün)", None)]):
-        width = 0.36
-        for offset, (method, color) in enumerate([(PROPOSED, common.SERIES[0]), (BASELINE, common.SERIES[1])]):
+                                                   ("precision", f"İlk {TOP_K} bileşende isabet", (0.0, 1.08))]):
+        width = 0.26
+        for offset, (method, color) in enumerate(shown):
             stats = [common.mean_std(per_seed[(s, method)][column]) for s in scenarios]
-            positions = np.arange(len(scenarios)) + (offset - 0.5) * (width + 0.03)
+            positions = np.arange(len(scenarios)) + (offset - 1) * (width + 0.02)
             bars = ax.bar(positions, [m for m, _ in stats], width, yerr=[sd for _, sd in stats], color=color,
                           error_kw={"ecolor": common.INK_2, "elinewidth": 1, "capsize": 3},
                           label=method if column == "auc" else None)
             for bar, (mean, sd) in zip(bars, stats):
-                ax.text(bar.get_x() + bar.get_width() / 2, mean + sd, common.tr(mean, 2 if column == "auc" else 0),
-                        ha="center", va="bottom", fontsize=9, color=common.INK)
+                ax.text(bar.get_x() + bar.get_width() / 2, mean + sd + 0.01, common.tr(mean, 2),
+                        ha="center", va="bottom", fontsize=8.5, color=common.INK)
         ax.set_xticks(np.arange(len(scenarios)), scenarios)
         ax.set_title(title, fontsize=10, loc="left", color=common.INK)
-        if limits:
-            ax.set_ylim(*limits)
-            ax.axhline(0.5, color=common.INK_2, linewidth=0.8, linestyle=":")
-            ax.annotate("0,5 = rastgele sıralama", (-0.45, 0.5), xytext=(0, 3), textcoords="offset points",
-                        fontsize=8, color=common.INK_2)
-            common.comma_axis(ax)
-    fig.legend(loc="lower center", ncol=2, bbox_to_anchor=(0.5, -0.06))
+        ax.set_ylim(*limits)
+        common.comma_axis(ax)
+    axes[0].axhline(0.5, color=common.INK_2, linewidth=0.8, linestyle=":")
+    axes[0].annotate("0,5 = rastgele sıralama", (-0.45, 0.5), xytext=(0, 3), textcoords="offset points",
+                     fontsize=8, color=common.INK_2)
+    fig.legend(loc="lower center", ncol=3, bbox_to_anchor=(0.5, -0.07))
     return common.save_figure(fig, "sekil_deney6_karsilastirma")
 
 
@@ -156,9 +167,16 @@ def within_level_auc(data: dict) -> pd.DataFrame:
     """Aynı gün ve aynı hasar puanına (D) sahip bileşenler arasında alt puanların ayırt ediciliği.
 
     0,5 = bilgi yok; 0,5'in altı = puan yükseldikçe bozulma olasılığı azalıyor (ters yönlü).
-    Bu çözümleme, karşılaştırma sonuçları görüldükten sonra nedeni anlamak için eklenmiştir.
+    v1'in zayıf sonucunun nedenini bulmak için eklenmiştir; v2'nin tanımları bu çözümlemeye
+    dayanır.
     """
-    columns = {"Çevre (E)": "E", "Zaman (T)": "T", "T içinde: hasar eğilimi": "T_egilim", "T içinde: bakım gecikmesi": "T_bakim"}
+    columns = {
+        "v1 çevre (son 30 gün)": "E_v1",
+        "v2 çevre (son 365 gün)": "E",
+        "v1 eğilim (son 90 günde artış)": "T_egilim_v1",
+        "v2 eğilim (yıllık artış hızı)": "T_egilim",
+        "Bakım gecikmesi": "T_bakim",
+    }
     rows = []
     for label, column in columns.items():
         row = {"Alt puan": label}
@@ -177,7 +195,7 @@ def within_level_auc(data: dict) -> pd.DataFrame:
 
 
 def sensitivity(data: dict) -> pd.DataFrame:
-    """Ağırlık ızgarası (0,1 adım) üzerinde ortalama AUC."""
+    """Ağırlık ızgarası (0,1 adım) üzerinde v2 tanımlarıyla ortalama AUC (ayar setinde)."""
     rows = []
     steps = np.round(np.arange(0, 1.01, 0.1), 1)
     for scenario, content in data.items():
@@ -187,7 +205,7 @@ def sensitivity(data: dict) -> pd.DataFrame:
                 if w_t < 0:
                     continue
                 w_t = abs(w_t)
-                mean, _ = common.mean_std(ranking_metrics(content["frame"], (w_d, w_e, w_t))["auc"])
+                mean, _ = common.mean_std(ranking_metrics(content["frame"], (w_d, w_e, w_t, "v2"))["auc"])
                 rows.append({"Senaryo": scenario, "w_hasar": w_d, "w_cevre": w_e, "w_zaman": w_t, "AUC": mean})
     return pd.DataFrame(rows)
 
@@ -240,30 +258,42 @@ def sensitivity_figure(grid: pd.DataFrame):
 # ---------------------------------------------------------------- sınıf dağılımı
 
 
+def _classes(item, intensity, version: str) -> tuple[str, str]:
+    """Bir satırın (ana sınıf, deprem dahil sınıf) çifti."""
+    params = V1_PARAMS if version == "v1" else P
+    damages = [DamageInput(SIM_DAMAGE_TYPE, item.max_severity)] if item.max_severity else []
+    e, t = (item.E_v1, item.T_v1) if version == "v1" else (item.E, item.T)
+    r, _ = risk_engine.chronic_risk(item.D, e, t, params)
+    s, _ = seismic.seismic_score(intensity, params.typology_vulnerability[item.typology], item.D, params)
+    main, _ = risk_engine.classify(r, damages, params)
+    combined, _ = risk_engine.classify(risk_engine.combined_risk(r, s), damages, params)
+    return main, combined
+
+
 def class_distribution(data: dict) -> pd.DataFrame:
-    """Senaryo deprem şiddetine göre risk sınıflarının payı (son değerlendirme günü)."""
+    """Son değerlendirme gününde sınıfların payı: v1 (deprem her zaman dahil) ve v2."""
     frame = data["Çevre ve bakım etkili"]["frame"]
     last = frame[frame["day"] == frame["day"].max()]
     class_names = [name for name, _ in reversed(RISK_CLASSES)]
     rows = []
-    for label, intensity in [("Tanımsız", None), ("VI", 6), ("VII", 7), ("VIII", 8), ("IX", 9)]:
+    cases = [("v2 ana puan (bakım önceliği)", None, "v2", 0)]
+    cases += [(f"v2 deprem dahil, şiddet {roman}", i, "v2", 1) for roman, i in [("VI", 6), ("VIII", 8), ("IX", 9)]]
+    cases += [("v1 (deprem her zaman dahil), şiddet VIII", 8, "v1", 1)]
+    for label, intensity, version, which in cases:
         counts = dict.fromkeys(class_names, 0)
         for item in last.itertuples():
-            r_chronic, _ = risk_engine.chronic_risk(item.D, item.E, item.T)
-            s, _ = seismic.seismic_score(intensity, P.typology_vulnerability[item.typology], item.D)
-            _, r = risk_engine.total_risk(r_chronic, s)
-            name, _ = risk_engine.classify(r, item.max_severity)
-            counts[name] += 1
+            counts[_classes(item, intensity, version)[which]] += 1
         total = sum(counts.values())
-        rows.append({"Senaryo deprem şiddeti": label, **{n: f"%{round(100 * c / total)}" for n, c in counts.items()}})
+        rows.append({"Durum": label, **{n: f"%{round(100 * c / total)}" for n, c in counts.items()}})
     return pd.DataFrame(rows)
 
 
 def run() -> str:
-    data = build_frames()
+    data = build_frames(TEST_SEEDS)
     summary, differences, per_seed = comparison(data)
     comparison_figure(per_seed)
-    grid = sensitivity(data)
+    tuning = build_frames(TUNING_SEEDS)
+    grid = sensitivity(tuning)
     grid.to_csv(common.OUTPUT / "tablo_duyarlilik_izgara.csv", index=False, encoding="utf-8-sig")
     sensitivity_figure(grid)
 
@@ -272,27 +302,31 @@ def run() -> str:
     fail_share = np.mean([(r.fail_day >= 0).mean() for r in data["Çevre ve bakım etkili"]["runs"]])
     return "\n\n".join(
         [
-            "## Deney 6 – Temel yöntemle karşılaştırma (simülasyon)",
-            f"Kurulum: {N_SEEDS} bağımsız çalıştırma, her birinde {config.n_components} bileşen ve {config.n_days} gün. "
-            f"Değerlendirme {config.assess_every} günde bir yapılır. \"Yakında bozulacak\" = sonraki {config.label_horizon} gün içinde "
-            f"gerçek hasarın {config.failure_level:.0f} düzeyini aşması. Süre boyunca bileşenlerin ortalama %{round(100 * fail_share)}'i bozulur; "
-            f"değerlendirme anlarının %{round(100 * frame['fails_soon'].mean())}'inde bileşen \"yakında bozulacak\" durumdadır. "
-            "Bu deneyde sismik risk kapalıdır (yalnızca kronik risk sınanır).",
+            "## Deney 6 – Temel yöntemle ve ilk sürümle karşılaştırma (simülasyon)",
+            f"Kurulum: {N_SEEDS} bağımsız sınama çalıştırması (tohum 0–19), her birinde {config.n_components} bileşen ve "
+            f"{config.n_days} gün. Değerlendirme {config.assess_every} günde bir yapılır. \"Yakında bozulacak\" = sonraki "
+            f"{config.label_horizon} gün içinde gerçek hasarın {config.failure_level:.0f} düzeyini aşması. Süre boyunca "
+            f"bileşenlerin ortalama %{round(100 * fail_share)}'i bozulur; değerlendirme anlarının "
+            f"%{round(100 * frame['fails_soon'].mean())}'inde bileşen \"yakında bozulacak\" durumdadır. Bu deneyde deprem "
+            "riski kapalıdır (yalnızca ana puan sınanır). v2'nin tanımları ve ağırlıkları ayrı ayar tohumlarında "
+            "(100–119) incelenmiştir; bu tablolardaki tohumlar o incelemede kullanılmadı.",
             "Değerler: 20 çalıştırmanın ortalaması ± standart sapması. Eşit puanlar rastgele sıralanır.",
             common.save_table(summary, "tablo_deney6_karsilastirma"),
-            "Önerilen yöntem ile yalnızca hasar yöntemi arasındaki eşleştirilmiş fark:",
+            "v2 ile yalnızca hasar yöntemi ve v1 arasındaki eşleştirilmiş farklar:",
             common.save_table(differences, "tablo_deney6_fark"),
             "![Karşılaştırma](sekil_deney6_karsilastirma.png)",
             "### Tanı: aynı hasar düzeyindeki bileşenler arasında alt puanların ayırt ediciliği",
-            "Aynı gün aynı hasar puanına sahip bileşenler içinde hesaplanan AUC. 0,5 bilgi taşımadığını, "
-            "0,5'in altı ters yönde çalıştığını gösterir. Bu çözümleme sonuçlar görüldükten sonra eklenmiştir.",
+            "Aynı gün aynı hasar puanına sahip bileşenler içinde hesaplanan AUC (sınama seti). 0,5 bilgi taşımadığını, "
+            "0,5'in altı ters yönde çalıştığını gösterir.",
             common.save_table(within_level_auc(data), "tablo_deney6_tani", digits=3),
-            "## Ağırlık duyarlılığı",
-            "Hasar, çevre ve zaman ağırlıkları 0,1 adımlarla değiştirilerek (toplam 1) ortalama AUC hesaplandı.",
+            "## Ağırlık duyarlılığı (ayar seti)",
+            "v2 tanımlarıyla hasar, çevre ve zaman ağırlıkları 0,1 adımlarla değiştirilerek (toplam 1) ortalama AUC "
+            "hesaplandı. Ağırlıklar bu tablodan sonra değiştirilmedi; AHP ile belirlenen 0,5 / 0,3 / 0,2 korundu.",
             common.save_table(sensitivity_summary(grid), "tablo_duyarlilik_ozet"),
             "![Duyarlılık](sekil_duyarlilik.png)",
-            "## Sınıf dağılımı ve senaryo deprem şiddeti",
-            "Son değerlendirme günündeki bileşenlerin risk sınıflarına dağılımı (20 çalıştırma birlikte).",
+            "## Sınıf dağılımı",
+            "Son değerlendirme günündeki bileşenlerin sınıflara dağılımı (sınama seti, 20 çalıştırma birlikte). "
+            "v2'de bakım önceliği deprem senaryosundan bağımsızdır; deprem dahil sınıf ayrıca gösterilir.",
             common.save_table(class_distribution(data), "tablo_sinif_dagilimi"),
         ]
     )

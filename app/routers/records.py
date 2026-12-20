@@ -1,4 +1,4 @@
-"""Hasar, gözlem, ölçüm ve bakım kayıtları.
+"""Hasar, gözlem, ölçüm ve bakım kayıtları: ekleme, düzeltme ve silme.
 
 Her yazma işleminden sonra bileşenin risk anlık görüntüsü güncellenir.
 """
@@ -86,6 +86,8 @@ def update_damage(
 ):
     if body.description is not None:
         damage.description = body.description
+    if body.type_code is not None:
+        damage.type_code = body.type_code
     if body.status == "onarildi":
         damage.status = "onarildi"
         damage.repaired_at = body.repaired_at or datetime.now()
@@ -95,6 +97,40 @@ def update_damage(
     assessment.snapshot(db, damage.component)
     db.commit()
     return damage
+
+
+@router.delete("/damages/{damage_id}", status_code=204)
+def delete_damage(damage: models.Damage = Depends(get_damage), db: Session = Depends(get_db)):
+    component = damage.component
+    db.delete(damage)
+    assessment.snapshot(db, component)
+    db.commit()
+
+
+@router.put("/observations/{observation_id}", response_model=schemas.DamageOut)
+def update_observation(observation_id: int, body: schemas.ObservationUpdate, db: Session = Depends(get_db)):
+    observation = get_or_404(db, models.DamageObservation, observation_id, "Gözlem")
+    for key, value in body.model_dump(exclude_unset=True).items():
+        if value is None and key in ("severity", "observed_at"):
+            raise HTTPException(status_code=422, detail=f"{key} boş bırakılamaz.")
+        setattr(observation, key, value)
+    damage = observation.damage
+    assessment.snapshot(db, damage.component)
+    db.commit()
+    db.refresh(damage)
+    return damage
+
+
+@router.delete("/observations/{observation_id}", status_code=204)
+def delete_observation(observation_id: int, db: Session = Depends(get_db)):
+    observation = get_or_404(db, models.DamageObservation, observation_id, "Gözlem")
+    damage = observation.damage
+    if len(damage.observations) <= 1:
+        raise HTTPException(status_code=409, detail="Bu, hasarın tek gözlemi. Gözlemi değil hasarı silin.")
+    damage.observations.remove(observation)
+    db.delete(observation)
+    assessment.snapshot(db, damage.component)
+    db.commit()
 
 
 # ---------------------------------------------------------------- ölçüm
@@ -146,6 +182,30 @@ def create_measurements_bulk(
     return {"created": len(body)}
 
 
+@router.put("/measurements/{measurement_id}", response_model=schemas.MeasurementOut)
+def update_measurement(measurement_id: int, body: schemas.MeasurementUpdate, db: Session = Depends(get_db)):
+    measurement = get_or_404(db, models.Measurement, measurement_id, "Ölçüm")
+    changes = body.model_dump(exclude_unset=True)
+    if "measured_at" in changes and changes["measured_at"] is None:
+        raise HTTPException(status_code=422, detail="Ölçüm zamanı boş bırakılamaz.")
+    for key, value in changes.items():
+        setattr(measurement, key, value)
+    if measurement.temperature_c is None and measurement.humidity_pct is None:
+        raise HTTPException(status_code=422, detail="Sıcaklık veya nem değerlerinden en az biri kalmalıdır.")
+    assessment.snapshot(db, measurement.component)
+    db.commit()
+    return measurement
+
+
+@router.delete("/measurements/{measurement_id}", status_code=204)
+def delete_measurement(measurement_id: int, db: Session = Depends(get_db)):
+    measurement = get_or_404(db, models.Measurement, measurement_id, "Ölçüm")
+    component = measurement.component
+    db.delete(measurement)
+    assessment.snapshot(db, component)
+    db.commit()
+
+
 # ---------------------------------------------------------------- bakım
 
 
@@ -165,3 +225,24 @@ def create_maintenance(
     assessment.snapshot(db, component)
     db.commit()
     return record
+
+
+@router.put("/maintenance/{record_id}", response_model=schemas.MaintenanceOut)
+def update_maintenance(record_id: int, body: schemas.MaintenanceUpdate, db: Session = Depends(get_db)):
+    record = get_or_404(db, models.MaintenanceRecord, record_id, "Bakım kaydı")
+    for key, value in body.model_dump(exclude_unset=True).items():
+        if value is None and key in ("performed_at", "kind"):
+            raise HTTPException(status_code=422, detail=f"{key} boş bırakılamaz.")
+        setattr(record, key, value)
+    assessment.snapshot(db, record.component)
+    db.commit()
+    return record
+
+
+@router.delete("/maintenance/{record_id}", status_code=204)
+def delete_maintenance(record_id: int, db: Session = Depends(get_db)):
+    record = get_or_404(db, models.MaintenanceRecord, record_id, "Bakım kaydı")
+    component = record.component
+    db.delete(record)
+    assessment.snapshot(db, component)
+    db.commit()

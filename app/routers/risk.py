@@ -24,14 +24,21 @@ router = APIRouter(tags=["Risk"])
 MAX_HISTORY_POINTS = 500
 
 
+Scenario = Optional[float]
+Order = Optional[Literal["kronik", "birlesik"]]
+SCENARIO_QUERY = Query(None, ge=1, le=12, description="Ne olur? denemesi: kayıtlı senaryo yerine bu deprem şiddeti (EMS-98)")
+ORDER_QUERY = Query(None, description="kronik: ana risk puanına, birlesik: deprem senaryosu dahil puana göre sıralama")
+
+
 @router.get("/components/{component_id}/risk", response_model=schemas.RiskOut)
 def read_risk(
     component: models.Component = Depends(get_component),
     as_of: Optional[datetime] = None,
+    scenario_intensity: Scenario = SCENARIO_QUERY,
     db: Session = Depends(get_db),
 ):
     as_of = as_of or datetime.now()
-    result, explanation = assessment.compute(db, component, as_of)
+    result, explanation = assessment.compute(db, component, as_of, scenario_intensity=scenario_intensity)
     return assessment.to_dict(component.id, as_of, result, explanation)
 
 
@@ -64,24 +71,49 @@ def read_risk_history(
 
 
 @router.get("/priorities", response_model=list[schemas.PriorityItem])
-def all_priorities(db: Session = Depends(get_db)):
+def all_priorities(
+    scenario_intensity: Scenario = SCENARIO_QUERY, order: Order = ORDER_QUERY, db: Session = Depends(get_db)
+):
     components = db.scalars(select(models.Component)).all()
-    return assessment.priorities(db, list(components))
+    return assessment.priorities(db, list(components), scenario_intensity=scenario_intensity, order=order)
 
 
 @router.get("/structures/{structure_id}/priorities", response_model=list[schemas.PriorityItem])
-def structure_priorities(structure: models.Structure = Depends(get_structure), db: Session = Depends(get_db)):
-    return assessment.priorities(db, structure.components)
+def structure_priorities(
+    structure: models.Structure = Depends(get_structure),
+    scenario_intensity: Scenario = SCENARIO_QUERY,
+    order: Order = ORDER_QUERY,
+    db: Session = Depends(get_db),
+):
+    return assessment.priorities(db, structure.components, scenario_intensity=scenario_intensity, order=order)
+
+
+@router.get("/comparison", response_model=list[schemas.StructureSummary])
+def compare_structures(db: Session = Depends(get_db)):
+    """Yapılar arası karşılaştırma: acil (Kritik + Yüksek) bileşeni çok olan yapı en üstte."""
+    structures = db.scalars(select(models.Structure)).all()
+    rows = [assessment.structure_summary(db, s) for s in structures]
+    rows.sort(key=lambda r: (-r["urgent_count"], -r["max_r"], r["structure_name"]))
+    return rows
 
 
 @router.get("/structures/{structure_id}/dashboard", response_model=schemas.Dashboard)
-def dashboard(structure: models.Structure = Depends(get_structure), db: Session = Depends(get_db)):
+def dashboard(
+    structure: models.Structure = Depends(get_structure),
+    scenario_intensity: Scenario = SCENARIO_QUERY,
+    order: Order = ORDER_QUERY,
+    db: Session = Depends(get_db),
+):
     now = datetime.now()
-    items = assessment.priorities(db, structure.components, now)
-    counts = Counter(item["risk_class"] for item in items)
+    order = order or ("birlesik" if scenario_intensity is not None else "kronik")
+    items = assessment.priorities(db, structure.components, now, scenario_intensity, order)
+    class_key = "combined_class" if order == "birlesik" else "risk_class"
+    counts = Counter(item[class_key] for item in items)
     return {
         "structure": structure,
         "as_of": now,
+        "scenario_intensity": scenario_intensity if scenario_intensity is not None else structure.scenario_intensity,
+        "order": order,
         "component_count": len(items),
         "class_counts": {name: counts.get(name, 0) for name, _ in RISK_CLASSES},
         "active_damage_count": sum(
@@ -101,8 +133,8 @@ def export_structure(
     """Paydaşlarla paylaşım için yapı verisi: JSON (tam döküm) veya CSV (öncelik tablosu)."""
     items = assessment.priorities(db, structure.components)
     if format == "csv":
-        columns = ["rank", "component_name", "risk_class", "r", "r_chronic", "s", "d",
-                   "pending_seismic_inspection", "recommendation"]
+        columns = ["rank", "component_name", "risk_class", "r", "d", "e", "t", "s", "r_combined",
+                   "combined_class", "pending_seismic_inspection", "recommendation"]
         buffer = io.StringIO()
         writer = csv.DictWriter(buffer, fieldnames=columns, extrasaction="ignore")
         writer.writeheader()
@@ -131,6 +163,7 @@ def export_structure(
             for c in structure.components
         ],
         "seismic_events": dump(schemas.SeismicEventOut, structure.seismic_events),
+        "photo_count": len(structure.photos) + sum(len(d.photos) for c in structure.components for d in c.damages),
         "priorities": items,
     }
 
@@ -154,5 +187,6 @@ def parameters():
     for f in fields(DEFAULT_PARAMS):
         value = getattr(DEFAULT_PARAMS, f.name)
         params[f.name] = dict(value) if isinstance(value, Mapping) else value
+    params["severity_guard_types"] = list(DEFAULT_PARAMS.severity_guard_types)
     params["risk_classes"] = [{"name": name, "lower_bound": lower} for name, lower in RISK_CLASSES]
     return params

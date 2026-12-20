@@ -17,12 +17,13 @@ from datetime import datetime, timedelta
 import numpy as np
 import pandas as pd
 
-from app.config import DEFAULT_PARAMS, RiskParams
+from app.config import DEFAULT_PARAMS, V1_PARAMS, RiskParams
 from app.services import risk_engine
 from app.services.risk_engine import DamageInput, Reading
 from simulator import climate
 
 START = datetime(2024, 1, 1)
+PRE_DAYS = 365  # 0. günden önce üretilen iklim geçmişi (yıllık çevre penceresi için)
 DAYS_PER_MONTH = 30.44
 SIM_DAMAGE_TYPE = "yapisal_catlak"  # ağırlığı 1.0; D doğrudan gözlenen şiddeti yansıtır
 
@@ -58,8 +59,8 @@ class SimRun:
     seed: int
     typology: np.ndarray            # (n,) yığma tipi kodu
     months_since_maintenance0: np.ndarray  # (n,) başlangıçta son bakımdan beri geçen ay
-    temperature: np.ndarray         # (gün, 4)
-    humidity: np.ndarray            # (n, gün, 4)
+    temperature: np.ndarray         # (PRE_DAYS + gün, 4); 0. gün = indeks PRE_DAYS
+    humidity: np.ndarray            # (n, PRE_DAYS + gün, 4)
     h: np.ndarray                   # (n, gün) gerçek hasar
     fail_day: np.ndarray            # (n,) bozulma günü; bozulmadıysa -1
     inspections: list               # bileşen başına [(gün, şiddet 0–5), ...]
@@ -80,11 +81,13 @@ def simulate(config: SimConfig = SimConfig(), seed: int = 0) -> SimRun:
     h = rng.uniform(0, 35, n)
     rate = config.base_rate_median * np.exp(config.base_rate_sigma * rng.standard_normal(n))
 
-    temperature, humidity = climate.generate(START, days, humidity_offset, rng)
+    temperature, humidity = climate.generate(
+        START - timedelta(days=PRE_DAYS), PRE_DAYS + days, humidity_offset, rng
+    )
 
-    # Günlük stres etkenleri
-    humid_share = (humidity > DEFAULT_PARAMS.humidity_threshold_pct).mean(axis=2)  # (n, gün)
-    flat = temperature.reshape(-1)
+    # Günlük stres etkenleri (yalnızca simülasyon günleri)
+    humid_share = (humidity[:, PRE_DAYS:] > DEFAULT_PARAMS.humidity_threshold_pct).mean(axis=2)  # (n, gün)
+    flat = temperature[PRE_DAYS:].reshape(-1)
     thaw = np.zeros_like(flat, dtype=bool)
     thaw[1:] = (flat[:-1] < 0) & (flat[1:] >= 0)
     freeze_thaw_day = thaw.reshape(days, -1).any(axis=1)  # (gün,)
@@ -135,42 +138,100 @@ def _damage_inputs(severity) -> list:
     return [DamageInput(SIM_DAMAGE_TYPE, severity)] if severity else []
 
 
-def _readings(run: SimRun, component: int, day: int, window_days: int) -> list:
-    readings = []
-    for d in range(max(0, day - window_days + 1), day + 1):
+def readings(run: SimRun, component: int, day: int, window_days: int) -> list:
+    """Bir bileşenin `day` gününe kadarki son `window_days` günlük ölçümleri (motorun girdisi)."""
+    out = []
+    for d in range(day - window_days + 1, day + 1):
         base = START + timedelta(days=d)
+        k = d + PRE_DAYS
         for slot, hour in enumerate(climate.READING_HOURS):
-            readings.append(
-                Reading(base.replace(hour=hour), float(run.temperature[d, slot]), float(run.humidity[component, d, slot]))
-            )
-    return readings
+            out.append(Reading(base.replace(hour=hour), float(run.temperature[k, slot]), float(run.humidity[component, k, slot])))
+    return out
+
+
+def as_of(day: int) -> datetime:
+    return START + timedelta(days=day, hours=23)
+
+
+class EnvCalculator:
+    """risk_engine.environmental_score ile aynı formülün, tüm bileşenler için vektörel hesabı.
+
+    365 günlük pencerede motoru her bileşen ve gün için ayrı çağırmak çok yavaş olduğu için
+    kümülatif toplamlar kullanılır. Eşitlik tests/test_simulator.py içinde sınanır.
+    """
+
+    def __init__(self, run: SimRun, params: RiskParams):
+        self.params = params
+        temps = run.temperature.reshape(-1)                      # (G*4,)
+        thaw = np.zeros(temps.shape, dtype=float)
+        thaw[1:] = (temps[:-1] < 0) & (temps[1:] >= 0)           # k: (k-1, k) çifti
+        self.thaw_cum = np.concatenate([[0.0], np.cumsum(thaw)])
+        humid = (run.humidity > params.humidity_threshold_pct).reshape(run.humidity.shape[0], -1)
+        self.humid_cum = np.concatenate([np.zeros((humid.shape[0], 1)), np.cumsum(humid, axis=1)], axis=1)
+        daily_range = run.temperature.max(axis=1) - run.temperature.min(axis=1)
+        self.range_cum = np.concatenate([[0.0], np.cumsum(daily_range)])
+        self.per_day = run.temperature.shape[1]
+
+    def scores(self, day: int) -> np.ndarray:
+        p = self.params
+        first_day = day - p.env_window_days + 1 + PRE_DAYS
+        last_day = day + PRE_DAYS
+        lo, hi = first_day * self.per_day, (last_day + 1) * self.per_day  # okuma indeksleri [lo, hi)
+        n_read = hi - lo
+        nem = 100.0 * (self.humid_cum[:, hi] - self.humid_cum[:, lo]) / n_read
+        cycles = self.thaw_cum[hi] - self.thaw_cum[lo + 1]           # pencere içindeki çiftler
+        donma = min(100.0, 100.0 * cycles / p.freeze_thaw_max_cycles)
+        mean_range = (self.range_cum[last_day + 1] - self.range_cum[first_day]) / (last_day - first_day + 1)
+        termal = min(100.0, 100.0 * mean_range / p.thermal_max_range_c)
+        return p.w_humidity * nem + p.w_freeze_thaw * donma + p.w_thermal * termal
 
 
 def assessment_days(config: SimConfig) -> range:
     return range(config.warmup_days, config.n_days - config.label_horizon + 1, config.assess_every)
 
 
-def features(run: SimRun, params: RiskParams = DEFAULT_PARAMS) -> pd.DataFrame:
-    """Her değerlendirme gününde, henüz bozulmamış her bileşen için D, E, T ve doğru cevap.
+def _trend_v1(d: float, d_past, params: RiskParams = V1_PARAMS) -> float:
+    """v1 eğilimi: son 90 gündeki artış, +30 puan = 100 (karşılaştırma için korunur)."""
+    if d_past is None:
+        return 0.0
+    return float(np.clip(100.0 * (d - d_past) / 30.0, 0, 100))
 
-    D, E ve T uygulamanın kullandığı risk motoruyla hesaplanır. Ağırlıklar bu aşamada
-    uygulanmaz; böylece aynı tablo farklı ağırlıklarla yeniden değerlendirilebilir.
+
+def features(run: SimRun, params: RiskParams = DEFAULT_PARAMS) -> pd.DataFrame:
+    """Her değerlendirme gününde, henüz bozulmamış her bileşen için v1 ve v2 alt puanları.
+
+    D ve v2'nin T'si uygulamanın risk motoruyla, E ise motorla aynı formülün vektörel
+    sürümüyle hesaplanır. Ağırlıklar bu aşamada uygulanmaz; böylece aynı tablo farklı
+    ağırlıklarla yeniden değerlendirilebilir.
     """
     config = run.config
+    env_v2, env_v1 = EnvCalculator(run, params), EnvCalculator(run, V1_PARAMS)
     rows = []
     for day in assessment_days(config):
-        as_of = START + timedelta(days=day, hours=23)
+        e2, e1 = env_v2.scores(day), env_v1.scores(day)
         for i in range(config.n_components):
             fail = int(run.fail_day[i])
             if fail != -1 and fail <= day:
                 continue
-            severity = severity_at(run, i, day)
-            past = severity_at(run, i, day - params.trend_window_days)
+            visits = [(d, sev) for d, sev in run.inspections[i] if d <= day]
+            severity = visits[-1][1] if visits else None
             d = risk_engine.damage_score(_damage_inputs(severity), params)
-            d_past = None if past is None else risk_engine.damage_score(_damage_inputs(past), params)
-            env = risk_engine.environmental_score(_readings(run, i, day, params.env_window_days), as_of, params)
             months = run.months_since_maintenance0[i] + day / DAYS_PER_MONTH
-            tim = risk_engine.temporal_score(d, d_past, months, params)
+
+            # v2: yıllık artış hızı (en fazla 3 yıl geriye, ya da ilk denetimden bu yana)
+            if visits:
+                base_day = max(visits[0][0], day - params.trend_window_days)
+                base_sev = severity_at(run, i, base_day)
+                d_base = risk_engine.damage_score(_damage_inputs(base_sev), params)
+                tim = risk_engine.temporal_score(d, d_base, day - base_day, months, params)
+            else:
+                tim = risk_engine.temporal_score(d, None, None, months, params)
+
+            # v1: son 90 gündeki artış
+            past = severity_at(run, i, day - 90)
+            d_past = None if past is None else risk_engine.damage_score(_damage_inputs(past), params)
+            trend_v1 = _trend_v1(d, d_past)
+
             ttf = fail - day if fail != -1 else np.inf
             rows.append(
                 {
@@ -179,10 +240,13 @@ def features(run: SimRun, params: RiskParams = DEFAULT_PARAMS) -> pd.DataFrame:
                     "component": i,
                     "typology": run.typology[i],
                     "D": d,
-                    "E": env.value,
+                    "E": float(e2[i]),
                     "T": tim.value,
                     "T_egilim": tim.parts["egilim"],
                     "T_bakim": tim.parts["bakim"],
+                    "E_v1": float(e1[i]),
+                    "T_v1": 0.6 * trend_v1 + 0.4 * tim.parts["bakim"],
+                    "T_egilim_v1": trend_v1,
                     "max_severity": severity or 0,
                     "H_true": run.h[i, day],
                     "ttf": ttf,
@@ -192,6 +256,8 @@ def features(run: SimRun, params: RiskParams = DEFAULT_PARAMS) -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
-def chronic_score(frame: pd.DataFrame, w_d: float, w_e: float, w_t: float) -> pd.Series:
-    """R_kronik'in tablo üzerinde vektörel hesabı (risk_engine.chronic_risk ile aynı formül)."""
+def chronic_score(frame: pd.DataFrame, w_d: float, w_e: float, w_t: float, version: str = "v2") -> pd.Series:
+    """Ana (kronik) riskin tablo üzerinde vektörel hesabı (risk_engine.chronic_risk ile aynı)."""
+    if version == "v1":
+        return w_d * frame["D"] + w_e * frame["E_v1"] + w_t * frame["T_v1"]
     return w_d * frame["D"] + w_e * frame["E"] + w_t * frame["T"]

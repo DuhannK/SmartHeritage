@@ -12,7 +12,7 @@ from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
 
 from app.database import init_db
-from app.routers import records, risk, seismic, structures
+from app.routers import photos, records, risk, seismic, structures
 
 STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
 
@@ -29,11 +29,11 @@ app = FastAPI(
         "Dijital İkiz Tabanlı Akıllı Kültürel Miras İzleme ve Bakım Sistemi. "
         "Çıktılar karar destek amaçlıdır; restorasyon talimatı değildir."
     ),
-    version="0.1.0",
+    version="0.2.0",
     lifespan=lifespan,
 )
 
-for module in (structures, records, seismic, risk):
+for module in (structures, records, seismic, risk, photos):
     app.include_router(module.router, prefix="/api")
 
 

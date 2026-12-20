@@ -88,3 +88,27 @@ def resolve_flag(flag_id: int, body: schemas.FlagResolveIn, db: Session = Depend
     flag.note = body.note
     db.commit()
     return _flag_out(flag)
+
+
+@router.put("/seismic-events/{event_id}", response_model=schemas.SeismicEventOut)
+def update_event(event_id: int, body: schemas.SeismicEventUpdate, db: Session = Depends(get_db)):
+    """Tarih, büyüklük ve açıklama düzeltilebilir. Şiddet denetim sırasını belirlediği için
+    değiştirilemez; yanlış girildiyse kayıt silinip yeniden girilmelidir."""
+    event = get_or_404(db, models.SeismicEvent, event_id, "Deprem kaydı")
+    for key, value in body.model_dump(exclude_unset=True).items():
+        if value is None and key == "occurred_at":
+            raise HTTPException(status_code=422, detail="Deprem zamanı boş bırakılamaz.")
+        setattr(event, key, value)
+    db.commit()
+    return event
+
+
+@router.delete("/seismic-events/{event_id}", status_code=204)
+def delete_event(event_id: int, db: Session = Depends(get_db)):
+    """Depremi ve denetim işaretlerini siler. Bu depreme bağlı hasar kayıtları kalır;
+    yalnızca deprem bağlantıları kaldırılır."""
+    event = get_or_404(db, models.SeismicEvent, event_id, "Deprem kaydı")
+    for damage in db.query(models.Damage).filter(models.Damage.seismic_event_id == event.id):
+        damage.seismic_event_id = None
+    db.delete(event)
+    db.commit()

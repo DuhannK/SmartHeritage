@@ -57,10 +57,10 @@ def test_component_crud_and_cascade(client, structure, component):
 
 
 def test_meta_endpoints(client):
-    assert len(client.get("/api/meta/damage-types").json()) == 6
+    assert len(client.get("/api/meta/damage-types").json()) == 7
     assert len(client.get("/api/meta/masonry-typologies").json()) == 3
     params = client.get("/api/meta/parameters").json()
-    assert params["version"] == "v1" and params["w_damage"] == 0.5
+    assert params["version"] == "v2" and params["env_window_days"] == 365
 
 
 # ---------------------------------------------------------------- doğrulama (Deney 5)

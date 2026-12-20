@@ -1,6 +1,7 @@
 """Veritabanı tabloları.
 
 Hiyerarşi: Yapı -> Bileşen -> Hasar (-> Gözlem), Ölçüm, Bakım kaydı, Risk kaydı.
+Fotoğraflar yapıya ya da bir hasara bağlıdır.
 Depremler yapıya bağlıdır; her deprem bileşenler için denetim işaretleri üretir.
 
 Ortak alanlar:
@@ -36,6 +37,7 @@ class Structure(Base):
 
     components: Mapped[list["Component"]] = relationship(back_populates="structure", cascade=CASCADE)
     seismic_events: Mapped[list["SeismicEvent"]] = relationship(back_populates="structure", cascade=CASCADE)
+    photos: Mapped[list["Photo"]] = relationship(back_populates="structure", cascade=CASCADE)
 
 
 class Component(Base):
@@ -74,6 +76,7 @@ class Damage(Base):
     observations: Mapped[list["DamageObservation"]] = relationship(
         back_populates="damage", cascade=CASCADE, order_by="DamageObservation.observed_at"
     )
+    photos: Mapped[list["Photo"]] = relationship(back_populates="damage", cascade=CASCADE)
 
 
 class DamageObservation(Base):
@@ -164,13 +167,34 @@ class RiskAssessment(Base):
     d: Mapped[float] = mapped_column(Float)
     e: Mapped[Optional[float]] = mapped_column(Float)
     t: Mapped[float] = mapped_column(Float)
-    s: Mapped[float] = mapped_column(Float)
-    r_chronic: Mapped[float] = mapped_column(Float)
-    r_raw: Mapped[float] = mapped_column(Float)
-    r: Mapped[float] = mapped_column(Float)
+    r: Mapped[float] = mapped_column(Float)  # ana (kronik) risk
     risk_class: Mapped[str] = mapped_column(String(20))
+    s: Mapped[float] = mapped_column(Float)  # deprem senaryosu riski
+    r_combined: Mapped[float] = mapped_column(Float)
+    combined_class: Mapped[str] = mapped_column(String(20))
     details: Mapped[dict] = mapped_column(JSON)  # katkılar, alt puanlar, işaretler
     explanation: Mapped[str] = mapped_column(Text)
     params_version: Mapped[str] = mapped_column(String(20))
 
     component: Mapped[Component] = relationship(back_populates="risk_assessments")
+
+
+class Photo(Base):
+    """Yapıya ya da bir hasara ait fotoğraf. Dosya diskte, kaydı veritabanında tutulur."""
+
+    __tablename__ = "photos"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    structure_id: Mapped[Optional[int]] = mapped_column(ForeignKey("structures.id", ondelete="CASCADE"), index=True)
+    damage_id: Mapped[Optional[int]] = mapped_column(ForeignKey("damages.id", ondelete="CASCADE"), index=True)
+    file_name: Mapped[str] = mapped_column(String(100))  # diskteki benzersiz ad
+    original_name: Mapped[str] = mapped_column(String(255))
+    content_type: Mapped[str] = mapped_column(String(50))
+    size_bytes: Mapped[int] = mapped_column(Integer)
+    caption: Mapped[Optional[str]] = mapped_column(Text)
+    taken_at: Mapped[Optional[datetime]] = mapped_column(DateTime)
+    uploaded_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.now)
+    data_source: Mapped[str] = mapped_column(String(20), default="gercek")
+
+    structure: Mapped[Optional[Structure]] = relationship(back_populates="photos")
+    damage: Mapped[Optional[Damage]] = relationship(back_populates="photos")

@@ -1,0 +1,10 @@
+﻿Durum,D,E,T,Ana puan,Sınıf,Kural,Deprem riski,Deprem dahil,Deprem dahil sınıf
+"Hasarsız, deprem senaryosu yok",0.0,0.0,0.0,0.0,Çok düşük,–,0.0,0.0,Çok düşük
+"Plan örneği: D=80, E=70, T=60",80.0,70.0,60.0,73.0,Yüksek,–,0.0,73.0,Yüksek
+"Aynı bileşen, senaryo şiddeti VIII",80.0,70.0,60.0,73.0,Yüksek,–,34.24998183376125,80.6353598343368,Kritik
+İki hasar birlikte (çatlak 4 + nem 3),88.4,50.0,50.0,69.2,Yüksek,–,0.0,69.2,Yüksek
+"Ağır malzeme kaybı, çevre ve zaman düşük",90.0,10.0,0.0,48.0,Yüksek,Koruma kuralı,0.0,48.0,Yüksek
+"Göçmüş bileşen, çevre ve zaman sıfır",100.0,0.0,0.0,50.0,Kritik,Göçme kuralı,0.0,50.0,Kritik
+Renk değişimi şiddet 5 (yapısal değil),30.000000000000004,20.0,20.0,25.0,Orta,–,0.0,25.0,Orta
+"Hasarsız moloz taş, senaryo şiddeti IX",0.0,0.0,0.0,0.0,Çok düşük,–,76.48305208971922,76.48305208971922,Kritik
+"Hasarsız masif taş, senaryo şiddeti VI",0.0,0.0,0.0,0.0,Çok düşük,–,5.593065741729031,5.593065741729031,Çok düşük

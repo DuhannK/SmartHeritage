@@ -10,12 +10,33 @@ tabanlı bir karar destek prototipi.
 > mühendislik açısından güvenli olduğunu kanıtlamaz. Depodaki örnek veriler aksi
 > belirtilmedikçe sentetiktir.
 
-## Durum
+## Durum (sürüm 0.2, algoritma v2)
 
-- [x] Risk motoru (D, E, T, sismik S, toplam R, sınıflandırma, açıklama)
-- [x] Veritabanı ve API (FastAPI + SQLite)
-- [x] Arayüz ve izleme paneli
-- [x] Simülatör ve deneyler
+- [x] Risk motoru: hasar (D), çevre (E, son 365 gün), zaman (T, yıllık artış hızı + bakım gecikmesi),
+      ana puan, ayrı deprem senaryosu riski, sınıf kuralları, açıklama
+- [x] Veritabanı ve API (FastAPI + SQLite), kayıt düzeltme ve silme
+- [x] Yapı ve hasar fotoğrafları
+- [x] Arayüz: yapı karşılaştırma, yapı paneli, "ne olur?" deprem kaydırıcısı, bileşen sayfası,
+      yazdırılabilir rapor
+- [x] Gerçek hava verisi içe aktarma (Open-Meteo)
+- [x] Simülatör ve deneyler (v1 ile v2 karşılaştırması dahil)
+
+## v1'den v2'ye
+
+Deneyler ilk sürümün (v1) "yalnızca hasara bak" yönteminden daha kötü sıraladığını gösterdi.
+Nedenleri ve v2'deki düzeltmeler:
+
+| Sorun (v1) | Düzeltme (v2) |
+|---|---|
+| Eğilim 90 gün sonra kendiliğinden sıfırlanıyor, risk sebepsiz düşüyordu | Eğilim = en fazla 3 yıllık geçmişten yıllık artış hızı |
+| Çevre puanı son 30 güne bakıyor, mevsimi ölçüyordu | Çevre puanı son 365 güne bakar |
+| Deprem riski her bileşene eklenip sınıfları yığıyordu | Bakım önceliği deprem senaryosundan bağımsız; deprem ayrıca ve "ne olur?" ile gösterilir |
+| Göçmüş bileşen "Kritik" olmayabiliyordu | Şiddet 5 yapısal çatlak her zaman "Kritik" |
+| Koruma kuralı renk değişimine de uygulanıyordu | Yalnızca yapısal çatlak ve malzeme kaybı |
+| Açıklama deprem riski baskınken başka etkeni gösteriyordu | Açıklama deprem senaryosunu ayrı ve doğru anlatır |
+
+Ağırlıklar (0,50 / 0,30 / 0,20) değişmedi. v2 tanımları ayrı ayar tohumlarında incelendi,
+karşılaştırma bağımsız sınama tohumlarında yapıldı (bkz. `experiments/exp_simulation.py`).
 
 ## Kurulum
 
@@ -41,9 +62,30 @@ python -m scripts.seed_demo            (veritabanı boşsa yükler)
 python -m scripts.seed_demo --reset    (tüm veriyi silip yeniden yükler)
 ```
 
-Diyarbakır Surları için 10 bileşen, yaklaşık 18 aylık ölçüm, hasar ve bakım kaydı ile bir
-senaryo depremi yükler. Bileşen adları gerçektir; diğer tüm veriler sentetiktir ve
-veritabanında böyle işaretlenir.
+Diyarbakır Surları (10 bileşen) ve Diyarbakır Ulu Camii (5 bileşen) için yaklaşık 18 aylık
+ölçüm, hasar ve bakım kaydı ile bir senaryo depremi yükler. Yapı ve bileşen adları gerçektir;
+diğer tüm veriler sentetiktir ve veritabanında böyle işaretlenir.
+
+**v1'den yükseltirken:** Veritabanı tabloları değişti. Eski veritabanıyla sunucu açılmaz ve
+ne yapılacağını söyler: `python -m scripts.seed_demo --reset`
+
+## Gerçek hava verisi
+
+```
+python -m scripts.import_weather --structure 1                      (son 365 gün)
+python -m scripts.import_weather --structure 1 --replace-synthetic  (sentetik ölçümleri siler)
+```
+
+Open-Meteo Historical Weather API'den (ERA5 yeniden analiz verisi) yapının koordinatı için
+saatlik sıcaklık ve nem çeker; günde 4 ölçüm (03, 09, 15, 21) olarak "gerçek" etiketiyle
+kaydeder. İnternet bağlantısı gerekir, anahtar gerekmez. Bu veri istasyon ölçümü değil, yaklaşık
+11–25 km çözünürlüklü model verisidir; bir yapının bütün bileşenleri aynı değerleri alır.
+
+## Fotoğraflar
+
+Yapı ve hasar fotoğrafları arayüzden yüklenir (JPEG, PNG, WebP; en fazla 10 MB). Dosyalar
+`data/uploads/` klasöründe tutulur (farklı klasör için `SMARTHERITAGE_PHOTOS`); bu klasör
+depoya eklenmez.
 
 Veritabanı ilk çalıştırmada `data/smartheritage.db` olarak oluşturulur. Farklı bir dosya
 için `SMARTHERITAGE_DB` ortam değişkeni kullanılabilir (ör. `sqlite:///data/deneme.db`).
@@ -68,17 +110,18 @@ pytest
 
 ```
 app/config.py                 Sürümlü risk parametreleri
-app/services/risk_engine.py   D, E, T, R hesapları (veritabanından bağımsız)
+app/services/risk_engine.py   D, E, T, ana puan, sınıf kuralları (veritabanından bağımsız)
 app/services/seismic.py       Makrosismik hasar modeli, denetim sırası
 app/services/explain.py       Risk açıklama metni
 app/services/ahp.py           Ağırlık gerekçesi için AHP hesabı
 app/services/assessment.py    Veritabanı kayıtlarını risk motoruna bağlar
 app/database.py, models.py    SQLite bağlantısı ve tablolar
 app/schemas.py                Giriş doğrulama ve çıkış şemaları
-app/routers/                  API uçları (yapılar, kayıtlar, deprem, risk)
+app/routers/                  API uçları (yapılar, kayıtlar, deprem, risk, fotoğraflar)
 app/main.py                   FastAPI uygulaması
 static/                       Arayüz (HTML, CSS, JS) ve Plotly.js (static/vendor)
-scripts/seed_demo.py          Sentetik örnek veri
+scripts/seed_demo.py          Sentetik örnek veri (2 yapı)
+scripts/import_weather.py     Open-Meteo'dan gerçek hava verisi
 simulator/climate.py          Sentetik iklim üreteci
 simulator/degradation.py      Bozulma simülatörü (gizli gerçek hasar, denetimler)
 experiments/                  Deney betikleri ve çıktıları

@@ -88,7 +88,8 @@ def _result(**kw):
         damages=[DamageInput("yapisal_catlak", 4)],
         readings=[],
         as_of=datetime(2026, 1, 31),
-        d_past=70,
+        d_base=60,
+        elapsed_days=365,
         months_since_maintenance=12,
         base_vulnerability=MASSIVE,
         scenario_intensity=8,
@@ -102,26 +103,51 @@ def test_explanation_contains_score_class_and_disclaimer():
     text = build_explanation(result)
     assert f"({result.risk_class})" in text
     assert "hasar şiddeti" in text
-    assert "Sismik risk" in text
+    assert "Şiddet VIII deprem senaryosunda" in text
+    assert f"({result.combined_class})" in text
     assert text.endswith(DISCLAIMER)
 
 
-def test_explanation_mentions_missing_data_and_guard():
-    result = _result(damages=[DamageInput("renk_degisimi", 5)], d_past=None,
+def test_explanation_mentions_missing_data():
+    result = _result(damages=[DamageInput("nem_rutubet", 2)], d_base=None, elapsed_days=None,
                      months_since_maintenance=None, scenario_intensity=None)
     text = build_explanation(result)
-    assert re.FLAG_SEVERITY_GUARD in result.flags
-    assert "en az 'Yüksek'" in text
     assert "Bakım kaydı bulunmadığı" in text
+    assert "Çevresel ölçüm bulunmadığı" in text
     assert "deprem senaryosu tanımlanmadığından" in text
-    assert "Sismik risk" not in text.split("deprem senaryosu")[0]
+    assert "deprem senaryosunda beklenen" not in text
+
+
+def test_explanation_mentions_guard():
+    calm = [re.Reading(datetime(2026, 1, 30, h), 10.0 + h / 10, 50.0) for h in (3, 15)]
+    result = _result(damages=[DamageInput("malzeme_kaybi", 5)], readings=calm, d_base=90,
+                     months_since_maintenance=0, scenario_intensity=None)
+    assert result.r < 50 and result.risk_class == "Yüksek"
+    assert re.FLAG_SEVERITY_GUARD in result.flags
+    assert "en az 'Yüksek'" in build_explanation(result)
+
+
+def test_explanation_names_collapse():
+    result = _result(damages=[DamageInput("yapisal_catlak", 5)], months_since_maintenance=0, d_base=100)
+    assert result.risk_class == "Kritik"
+    assert "Ağır yapısal hasar" in build_explanation(result)
 
 
 def test_dominant_factor_can_be_time():
-    result = _result(damages=[DamageInput("renk_degisimi", 1)], d_past=None,
+    result = _result(damages=[DamageInput("renk_degisimi", 1)], d_base=None, elapsed_days=None,
                      months_since_maintenance=None)
     assert dominant_factor(result) == "zaman"
     assert "son bakımın üzerinden geçen süre" in build_explanation(result)
+
+
+def test_explanation_says_when_earthquake_dominates():
+    """v1'de deprem riski baskınken açıklama başka bir etkeni gösteriyordu."""
+    result = _result(damages=[], d_base=None, elapsed_days=None, months_since_maintenance=1,
+                     base_vulnerability=0.873, scenario_intensity=9)
+    text = build_explanation(result)
+    assert result.s > result.r
+    assert "deprem senaryosu, günlük bozulmadan daha belirleyicidir" in text
+    assert "Kayıtlı hasar, çevresel baskı ya da bakım gecikmesi yok." in text or "En belirleyici" in text
 
 
 # ---------------------------------------------------------------- AHP

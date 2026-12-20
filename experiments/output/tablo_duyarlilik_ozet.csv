@@ -1,0 +1,3 @@
+﻿Senaryo,En iyi ağırlıklar (hasar/çevre/zaman),En iyi AUC,Seçilen ağırlıkların AUC'si,Seçilenin sırası,En kötü AUC
+Çevre ve bakım etkili,"0,7 / 0,2 / 0,1","0,926","0,923",9/66,"0,542"
+Kontrol (etkisiz),"0,9 / 0,0 / 0,1","0,930","0,924",10/66,"0,477"

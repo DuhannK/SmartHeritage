@@ -102,6 +102,7 @@ class DamageIn(ObservationIn):
 
 
 class DamageUpdate(BaseModel):
+    type_code: Optional[DamageTypeCode] = None
     status: Optional[Literal["aktif", "onarildi"]] = None
     repaired_at: Optional[PastDatetime] = None
     description: Optional[str] = None
@@ -200,15 +201,16 @@ class RiskOut(BaseModel):
     d: float
     e: Optional[float]
     t: float
-    s: float
-    mu_d: Optional[float]
-    r_chronic: float
-    r_raw: float
     r: float
     risk_class: str
     contributions: dict
     e_parts: dict
     t_parts: dict
+    s: float
+    mu_d: Optional[float]
+    scenario_intensity: Optional[float]
+    r_combined: float
+    combined_class: str
     flags: list[str]
     explanation: str
     params_version: str
@@ -220,12 +222,16 @@ class PriorityItem(BaseModel):
     structure_name: str
     component_id: int
     component_name: str
+    component_type: Optional[str]
     r: float
-    r_raw: float
-    r_chronic: float
-    s: float
-    d: float
     risk_class: str
+    d: float
+    e: Optional[float]
+    t: float
+    s: float
+    mu_d: Optional[float]
+    r_combined: float
+    combined_class: str
     pending_seismic_inspection: bool
     recommendation: str
 
@@ -233,8 +239,76 @@ class PriorityItem(BaseModel):
 class Dashboard(BaseModel):
     structure: StructureOut
     as_of: datetime
+    scenario_intensity: Optional[float]
+    order: str
     component_count: int
     class_counts: dict
     active_damage_count: int
     pending_seismic_inspections: int
     priorities: list[PriorityItem]
+
+
+class StructureSummary(BaseModel):
+    structure_id: int
+    structure_name: str
+    location: Optional[str]
+    scenario_intensity: Optional[float]
+    component_count: int
+    max_r: float
+    mean_r: float
+    max_r_combined: float
+    top_component: Optional[str]
+    class_counts: dict
+    urgent_count: int
+    active_damage_count: int
+    pending_seismic_inspections: int
+
+
+# ---------------------------------------------------------------- fotoğraf
+
+
+class PhotoOut(ORM):
+    id: int
+    structure_id: Optional[int]
+    damage_id: Optional[int]
+    original_name: str
+    content_type: str
+    size_bytes: int
+    caption: Optional[str]
+    taken_at: Optional[datetime]
+    uploaded_at: datetime
+    data_source: str
+    url: str
+
+
+class PhotoUpdate(BaseModel):
+    caption: Optional[str] = None
+
+
+# ---------------------------------------------------------------- düzeltme
+
+
+class ObservationUpdate(BaseModel):
+    severity: Optional[Severity] = None
+    observed_at: Optional[PastDatetime] = None
+    note: Optional[str] = None
+
+
+class MeasurementUpdate(BaseModel):
+    measured_at: Optional[PastDatetime] = None
+    temperature_c: Optional[float] = Field(None, ge=-40, le=60)
+    humidity_pct: Optional[float] = Field(None, ge=0, le=100)
+    source: Optional[str] = Field(None, max_length=100)
+
+
+class MaintenanceUpdate(BaseModel):
+    performed_at: Optional[PastDatetime] = None
+    kind: Optional[MaintenanceKind] = None
+    description: Optional[str] = None
+    materials_used: Optional[str] = None
+
+
+class SeismicEventUpdate(BaseModel):
+    occurred_at: Optional[PastDatetime] = None
+    magnitude: Optional[float] = Field(None, ge=0, le=10)
+    description: Optional[str] = None

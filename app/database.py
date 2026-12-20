@@ -33,9 +33,35 @@ engine = make_engine()
 SessionLocal = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
 
 
+class SchemaMismatch(RuntimeError):
+    pass
+
+
+def check_schema(bind=None) -> None:
+    """Eski sürümle oluşturulmuş bir veritabanını anlaşılır bir mesajla durdurur.
+
+    SQLite'ta tablolar yalnızca yoksa oluşturulur; var olan tabloya yeni sütun eklenmez.
+    """
+    from sqlalchemy import inspect
+
+    inspector = inspect(bind or engine)
+    for table in Base.metadata.sorted_tables:
+        if not inspector.has_table(table.name):
+            continue
+        existing = {c["name"] for c in inspector.get_columns(table.name)}
+        missing = [c.name for c in table.columns if c.name not in existing]
+        if missing:
+            raise SchemaMismatch(
+                f"Veritabanı eski bir sürümle oluşturulmuş ('{table.name}' tablosunda eksik sütun: "
+                f"{', '.join(missing)}). Örnek veriyi yeniden yüklemek için: "
+                "python -m scripts.seed_demo --reset"
+            )
+
+
 def init_db() -> None:
     from app import models  # noqa: F401  (tabloların kaydedilmesi için)
 
+    check_schema()
     Base.metadata.create_all(engine)
 
 

@@ -5,6 +5,7 @@ SQLite veritabanı üzerinde yapılır. Süreler çalıştırılan bilgisayara b
 """
 from __future__ import annotations
 
+import os
 import platform
 import statistics
 import tempfile
@@ -23,12 +24,14 @@ from app.main import app
 from experiments import common
 from scripts.seed_demo import seed
 
+PHOTO = b"\xff\xd8\xff\xe0" + bytes(range(256)) * 800  # yaklaşık 200 KB, JPEG imzalı
 REPEAT = 100
 REPEAT_HEAVY = 30
 BULK_SIZE = 1000
 
 
 def make_client(folder: str):
+    os.environ["SMARTHERITAGE_PHOTOS"] = str(Path(folder) / "uploads")
     engine = make_engine(f"sqlite:///{Path(folder) / 'deney.db'}")
     Base.metadata.create_all(engine)
     Session = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
@@ -77,6 +80,11 @@ def performance(client) -> pd.DataFrame:
         measure("Hasar kaydı (POST)", lambda i: client.post(f"/api/components/{i % 10 + 1}/damages",
                 json={"type_code": "renk_degisimi", "severity": 1, "observed_at": ago(minutes=i + 1)}), REPEAT),
         measure(f"Toplu ölçüm, {BULK_SIZE} satır (POST)", lambda i: client.post("/api/components/1/measurements/bulk", json=bulk), 5),
+        measure("Ne olur? deprem senaryosu, şiddet IX (GET)",
+                lambda i: client.get("/api/structures/1/priorities", params={"scenario_intensity": 9}), REPEAT_HEAVY),
+        measure("Yapı karşılaştırma, 2 yapı (GET)", lambda i: client.get("/api/comparison"), REPEAT_HEAVY),
+        measure("Fotoğraf yükleme, 200 KB (POST)", lambda i: client.post(
+            "/api/damages/1/photos", files={"file": ("foto.jpg", PHOTO, "image/jpeg")}), REPEAT_HEAVY),
     ]
     return pd.DataFrame(rows)
 
@@ -117,11 +125,17 @@ INVALID_CASES = [
     ("Olmayan depreme bağlı hasar", "POST", "/api/components/1/damages",
      {"type_code": "yapisal_catlak", "severity": 3, "seismic_event_id": 99999}, 404),
     ("Geçersiz JSON gövdesi", "RAW", "/api/components/1/measurements", "{bozuk", 422),
+    ("Ne olur? şiddeti 13", "GET", "/api/structures/1/priorities?scenario_intensity=13", None, 422),
+    ("Ölçüm düzeltmede nem %150", "PUT", "/api/measurements/1", {"humidity_pct": 150}, 422),
+    ("Hasarın tek gözlemini silme", "DELETE", "/api/observations/LAST_SINGLE", None, 409),
+    ("Fotoğraf yerine metin dosyası", "FILE", "/api/damages/1/photos", ("not.txt", b"merhaba", "text/plain"), 415),
+    ("JPEG diye gönderilen sahte dosya", "FILE", "/api/damages/1/photos", ("foto.jpg", b"GIF89a....", "image/jpeg"), 415),
+    ("Boş fotoğraf dosyası", "FILE", "/api/damages/1/photos", ("bos.jpg", b"", "image/jpeg"), 422),
     ("Ters tarih aralığı (risk geçmişi)", "GET", "/api/components/1/risk/history?start=2026-06-01T00:00:00&end=2026-01-01T00:00:00", None, 422),
 ]
 
 COUNTED = [models.Structure, models.Component, models.Damage, models.DamageObservation, models.Measurement,
-           models.MaintenanceRecord, models.SeismicEvent]
+           models.MaintenanceRecord, models.SeismicEvent, models.Photo]
 
 
 def row_counts(Session) -> dict:
@@ -129,12 +143,29 @@ def row_counts(Session) -> dict:
         return {m.__tablename__: db.scalar(select(func.count()).select_from(m)) for m in COUNTED}
 
 
+def single_observation_id(Session) -> int:
+    """Tek gözlemi olan bir hasarın gözlemi (silinememesi gerekir)."""
+    with Session() as db:
+        for damage in db.scalars(select(models.Damage)):
+            if len(damage.observations) == 1:
+                return damage.observations[0].id
+    raise RuntimeError("Tek gözlemli hasar bulunamadı.")
+
+
 def invalid_inputs(client, Session) -> tuple[pd.DataFrame, bool]:
     before = row_counts(Session)
     rows = []
     for label, method, path, body, expected in INVALID_CASES:
+        if "LAST_SINGLE" in path:
+            path = path.replace("LAST_SINGLE", str(single_observation_id(Session)))
         if method == "GET":
             response = client.get(path)
+        elif method == "PUT":
+            response = client.put(path, json=body)
+        elif method == "DELETE":
+            response = client.delete(path)
+        elif method == "FILE":
+            response = client.post(path, files={"file": body})
         elif method == "RAW":
             response = client.post(path, content=body, headers={"Content-Type": "application/json"})
         else:
@@ -159,8 +190,8 @@ def run() -> str:
     return "\n\n".join(
         [
             "## Deney 4 – Sistem performansı",
-            f"Ortam: Python {platform.python_version()}, {platform.system()} {platform.machine()}. Veritabanında 10 bileşen ve "
-            "yaklaşık 21.600 ölçüm vardır. Süreler ağ gecikmesi içermez ve bilgisayara göre değişir.",
+            f"Ortam: Python {platform.python_version()}, {platform.system()} {platform.machine()}. Veritabanında 2 yapı, "
+            "15 bileşen ve yaklaşık 32.500 ölçüm vardır; risk hesabı her bileşen için son 365 günün ölçümlerini okur. Süreler ağ gecikmesi içermez ve bilgisayara göre değişir.",
             common.save_table(timings, "tablo_deney4_performans", digits=1),
             f"Toplam {requests} geçerli istekte hata sayısı: {errors}.",
             "## Deney 5 – Hatalı ve eksik verilerin kontrolü",

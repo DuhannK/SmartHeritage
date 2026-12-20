@@ -4,7 +4,17 @@ import pytest
 from app.config import DEFAULT_PARAMS as P
 from app.services import risk_engine
 from experiments import common
-from simulator.degradation import SimConfig, chronic_score, features, observed_severity, simulate
+from app.config import V1_PARAMS
+from simulator.degradation import (
+    EnvCalculator,
+    SimConfig,
+    chronic_score,
+    features,
+    observed_severity,
+    simulate,
+)
+from simulator.degradation import as_of as sim_as_of
+from simulator.degradation import readings as sim_readings
 
 SMALL = SimConfig(n_components=12, n_days=420)
 
@@ -51,6 +61,18 @@ def test_features_use_only_alive_components_and_match_engine(run):
     sample = frame.iloc[0]
     expected, _ = risk_engine.chronic_risk(sample.D, sample.E, sample["T"])
     assert chronic_score(frame, P.w_damage, P.w_env, P.w_time).iloc[0] == pytest.approx(expected)
+
+
+@pytest.mark.parametrize("params", [P, V1_PARAMS])
+def test_vectorised_environment_matches_engine(run, params):
+    calc = EnvCalculator(run, params)
+    for day in (0, 120, 300):
+        fast = calc.scores(day)
+        for component in (0, 5, 11):
+            slow = risk_engine.environmental_score(
+                sim_readings(run, component, day, params.env_window_days), sim_as_of(day), params
+            )
+            assert fast[component] == pytest.approx(slow.value, abs=1e-9)
 
 
 def test_control_scenario_keeps_average_rate():

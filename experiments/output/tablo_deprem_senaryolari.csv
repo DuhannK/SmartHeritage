@@ -1,0 +1,5 @@
+﻿Senaryo,Denetim işareti alan,Hasar gören (derece ≥ 2),Göçen,İlk 10 isabeti: denetim sırası,İlk 10 isabeti: ana puan sırası,İlk 10 isabeti: rastgele sıra,İşaretlenip hasarsız çıkan,İşaretlenmeyip hasar gören
+S0: Deprem yok (kontrol),%0,–,–,–,–,–,–,–
+S1: Şiddet VI,%69,"0,16","0,00","0,35","0,23","0,16","0,41","0,08"
+S2: Şiddet VIII,%100,"0,71","0,04","0,94","0,79","0,71","0,08","0,00"
+S3: Şiddet X,%100,"0,99","0,38","1,00","0,99","0,99","0,00","0,00"

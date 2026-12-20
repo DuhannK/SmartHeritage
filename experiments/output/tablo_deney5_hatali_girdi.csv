@@ -1,0 +1,37 @@
+﻿Hatalı girdi,Beklenen,Alınan,Sonuç
+Boş yapı adı,422,422,Reddedildi
+Zorunlu alan eksik (yapı adı),422,422,Reddedildi
+Deprem şiddeti aralık dışı (13),422,422,Reddedildi
+Enlem aralık dışı,422,422,Reddedildi
+Bilinmeyen yığma tipi,422,422,Reddedildi
+Hasar şiddeti 0,422,422,Reddedildi
+Hasar şiddeti 6,422,422,Reddedildi
+Hasar şiddeti metin,422,422,Reddedildi
+Hasar şiddeti eksik,422,422,Reddedildi
+Bilinmeyen hasar türü,422,422,Reddedildi
+Gelecek tarihli hasar,422,422,Reddedildi
+Geçersiz veri kaynağı,422,422,Reddedildi
+Geçersiz tarih biçimi,422,422,Reddedildi
+Boş ölçüm,422,422,Reddedildi
+Nem %101,422,422,Reddedildi
+Nem negatif,422,422,Reddedildi
+Sıcaklık 75 °C,422,422,Reddedildi
+Sıcaklık metin,422,422,Reddedildi
+Gelecek tarihli ölçüm,422,422,Reddedildi
+Toplu ölçümde tek hatalı satır,422,422,Reddedildi
+Boş toplu ölçüm,422,422,Reddedildi
+Geçersiz bakım türü,422,422,Reddedildi
+Deprem şiddeti 0,422,422,Reddedildi
+Deprem şiddeti eksik,422,422,Reddedildi
+Olmayan bileşene hasar,404,404,Reddedildi
+Olmayan bileşene ölçüm,404,404,Reddedildi
+Olmayan yapıya bileşen,404,404,Reddedildi
+Olmayan depreme bağlı hasar,404,404,Reddedildi
+Geçersiz JSON gövdesi,422,422,Reddedildi
+Ne olur? şiddeti 13,422,422,Reddedildi
+Ölçüm düzeltmede nem %150,422,422,Reddedildi
+Hasarın tek gözlemini silme,409,409,Reddedildi
+Fotoğraf yerine metin dosyası,415,415,Reddedildi
+JPEG diye gönderilen sahte dosya,415,415,Reddedildi
+Boş fotoğraf dosyası,422,422,Reddedildi
+Ters tarih aralığı (risk geçmişi),422,422,Reddedildi
