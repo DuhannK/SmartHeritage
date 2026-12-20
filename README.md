@@ -15,7 +15,7 @@ tabanlı bir karar destek prototipi.
 - [x] Risk motoru (D, E, T, sismik S, toplam R, sınıflandırma, açıklama)
 - [x] Veritabanı ve API (FastAPI + SQLite)
 - [x] Arayüz ve izleme paneli
-- [ ] Simülatör ve deneyler
+- [x] Simülatör ve deneyler
 
 ## Kurulum
 
@@ -48,6 +48,16 @@ veritabanında böyle işaretlenir.
 Veritabanı ilk çalıştırmada `data/smartheritage.db` olarak oluşturulur. Farklı bir dosya
 için `SMARTHERITAGE_DB` ortam değişkeni kullanılabilir (ör. `sqlite:///data/deneme.db`).
 
+## Deneyler
+
+```
+python -m experiments.run_all
+```
+
+Tüm deneyleri çalıştırır (yaklaşık 1–2 dakika) ve `experiments/output/` klasörüne
+`sonuclar.md`, tablo (CSV) ve şekil (PNG) dosyalarını yazar. Simülasyon deneyleri sabit
+tohumlarla tekrarlanabilir; performans ölçümleri bilgisayara göre değişir.
+
 ## Testler
 
 ```
@@ -70,6 +80,8 @@ app/main.py                   FastAPI uygulaması
 static/                       Arayüz (HTML, CSS, JS) ve Plotly.js (static/vendor)
 scripts/seed_demo.py          Sentetik örnek veri
 simulator/climate.py          Sentetik iklim üreteci
+simulator/degradation.py      Bozulma simülatörü (gizli gerçek hasar, denetimler)
+experiments/                  Deney betikleri ve çıktıları
 tests/                        Birim ve API testleri
 ```
 
