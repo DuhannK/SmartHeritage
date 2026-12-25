@@ -383,3 +383,23 @@ table.inner th { border-bottom-width: 1px; }
   a { color: inherit; text-decoration: none; }
   .risk::before { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
 }
+
+/* Ana sayfa: bileşen süzgeçleri ve sayfalama */
+.filters { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 0.6rem 0.9rem; margin: 0.2rem 0 1rem;
+  padding: 0.8rem; background: var(--page); border-radius: 6px; }
+.filters label { display: flex; flex-direction: column; gap: 0.2rem; font-size: 0.8rem; color: var(--ink-2); }
+.filters input[type="search"], .filters select { font: inherit; font-size: 0.9rem; color: var(--basalt);
+  padding: 0.3rem 0.45rem; border: 1px solid #b9c0c6; border-radius: 4px; background: var(--surface); min-width: 9rem; }
+.filters input[type="search"] { min-width: 12rem; }
+.filters label.check { flex-direction: row; align-items: center; gap: 0.4rem; font-size: 0.9rem; color: var(--basalt);
+  padding-bottom: 0.35rem; }
+.filters label.check input { accent-color: var(--dicle); width: 1rem; height: 1rem; }
+.filters input:focus-visible, .filters select:focus-visible { outline: 2px solid var(--dicle); outline-offset: 1px; }
+.result-count { font-size: 0.85rem; color: var(--ink-2); margin: 0 0 0.4rem; }
+.pager-row { display: flex; justify-content: center; margin-top: 0.8rem; }
+.pager { display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem; }
+.pager button { min-width: 2.2rem; }
+.pager button.current { background: var(--dicle); border-color: var(--dicle); color: #fff; opacity: 1; }
+.pager button:disabled:not(.current) { opacity: 0.45; cursor: default; }
+.pager .gap { color: var(--ink-3); padding: 0 0.2rem; }
+@media print { .filters, .pager-row { display: none; } }

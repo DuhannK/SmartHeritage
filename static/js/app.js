@@ -318,11 +318,141 @@ async function homeView() {
       <div class="actions"><button class="primary" id="add-structure">Yapı ekle</button></div>
     </div>
     <section class="panel"><h2>Yapıların karşılaştırması</h2>${list}</section>
-    <section class="panel"><h2>Tüm bileşenlerde bakım önceliği</h2>${priorityTable(priorities.slice(0, 15), { showStructure: true })}
-      ${priorities.length > 15 ? `<p class="note">İlk 15 bileşen gösteriliyor; toplam ${priorities.length}.</p>` : ""}</section>`;
+    <section class="panel" id="all-priorities"><h2>Tüm bileşenlerde bakım önceliği</h2>
+      ${priorities.length ? priorityControls(priorities) : ""}<div id="priority-results"></div></section>`;
+  if (priorities.length) bindPriorityControls(priorities);
+  else document.getElementById("priority-results").innerHTML = priorityTable([]);
 
   document.getElementById("add-structure").onclick = () => openForm("Yapı ekle", structureFields({}), "Yapıyı ekle",
     async (body) => { const s = await api("/structures", { method: "POST", body }); location.hash = `#/yapi/${s.id}`; toast("Yapı eklendi."); });
+}
+
+// ---------------------------------------------------------------- ana sayfa: süzme, sıralama, sayfalama
+
+const PAGE_SIZES = [10, 15, 20, 25, 50];
+const PRIORITY_DEFAULTS = { structure: "", cls: "", type: "", pending: false, query: "", sort: "rank", size: 15, page: 1 };
+const priorityState = { ...PRIORITY_DEFAULTS };  // sayfalar arasında gezinirken korunur
+
+const CLASS_FILTERS = [
+  ["", "Tüm sınıflar"], ["acil", "Kritik ve Yüksek"], ["Kritik", "Yalnızca Kritik"], ["Yüksek", "Yalnızca Yüksek"],
+  ["Orta", "Yalnızca Orta"], ["Düşük", "Yalnızca Düşük"], ["Çok düşük", "Yalnızca Çok düşük"]];
+const PRIORITY_SORTS = [
+  ["rank", "Bakım önceliği (ana puan)"], ["r_combined", "Deprem dahil puan"], ["d", "Hasar puanı"],
+  ["s", "Deprem riski"], ["name", "Bileşen adı (A–Z)"], ["structure", "Yapı adı (A–Z)"]];
+const collator = new Intl.Collator("tr");
+
+function options(list, selected) {
+  return list.map(([value, label]) =>
+    `<option value="${esc(value)}"${String(value) === String(selected) ? " selected" : ""}>${esc(label)}</option>`).join("");
+}
+
+function priorityControls(items) {
+  const st = priorityState;
+  const structures = [...new Map(items.map((p) => [String(p.structure_id), p.structure_name])).entries()]
+    .sort((a, b) => collator.compare(a[1], b[1]));
+  const types = [...new Set(items.map((p) => p.component_type).filter(Boolean))].sort(collator.compare)
+    .map((t) => [t, (COMPONENT_TYPES.find(([v]) => v === t) || [t, t])[1]]);
+  if (st.structure && !structures.some(([id]) => id === st.structure)) st.structure = "";
+  if (st.type && !types.some(([v]) => v === st.type)) st.type = "";
+  return `<form class="filters" id="priority-filters" role="search" onsubmit="return false">
+      <label>Ara<input type="search" name="query" value="${esc(st.query)}" placeholder="Bileşen adı"></label>
+      <label>Yapı<select name="structure">${options([["", "Tüm yapılar"], ...structures], st.structure)}</select></label>
+      <label>Sınıf<select name="cls">${options(CLASS_FILTERS, st.cls)}</select></label>
+      <label>Bileşen türü<select name="type">${options([["", "Tüm türler"], ...types], st.type)}</select></label>
+      <label>Sırala<select name="sort">${options(PRIORITY_SORTS, st.sort)}</select></label>
+      <label>Sayfada<select name="size">${options(PAGE_SIZES.map((n) => [n, `${n} bileşen`]), st.size)}</select></label>
+      <label class="check"><input type="checkbox" name="pending"${st.pending ? " checked" : ""}> Deprem denetimi bekleyenler</label>
+      <button type="button" class="small" id="priority-reset">Süzgeçleri temizle</button>
+    </form>`;
+}
+
+function filterPriorities(items) {
+  const st = priorityState;
+  const query = st.query.trim().toLocaleLowerCase("tr");
+  const list = items.filter((p) =>
+    (!st.structure || String(p.structure_id) === st.structure) &&
+    (!st.cls || (st.cls === "acil" ? ["Kritik", "Yüksek"].includes(p.risk_class) : p.risk_class === st.cls)) &&
+    (!st.type || p.component_type === st.type) &&
+    (!st.pending || p.pending_seismic_inspection) &&
+    (!query || p.component_name.toLocaleLowerCase("tr").includes(query)));
+  const byNumber = (key) => (a, b) => b[key] - a[key] || a.rank - b.rank;
+  const sorters = {
+    rank: (a, b) => a.rank - b.rank,
+    r_combined: byNumber("r_combined"), d: byNumber("d"), s: byNumber("s"),
+    name: (a, b) => collator.compare(a.component_name, b.component_name) || a.rank - b.rank,
+    structure: (a, b) => collator.compare(a.structure_name, b.structure_name) || a.rank - b.rank,
+  };
+  return list.sort(sorters[st.sort] || sorters.rank);
+}
+
+function pager(page, pages) {
+  if (pages <= 1) return "";
+  // ilk, son ve geçerli sayfanın çevresi; aradakiler "…" ile kısaltılır
+  const shown = [...new Set([1, page - 1, page, page + 1, pages])].filter((n) => n >= 1 && n <= pages).sort((a, b) => a - b);
+  const parts = [];
+  shown.forEach((n, i) => {
+    if (i && n - shown[i - 1] > 1) parts.push(`<span class="gap" aria-hidden="true">…</span>`);
+    parts.push(n === page
+      ? `<button type="button" class="small current" aria-current="page" disabled>${n}</button>`
+      : `<button type="button" class="small" data-page="${n}" aria-label="Sayfa ${n}">${n}</button>`);
+  });
+  return `<nav class="pager" aria-label="Sayfalar">
+      <button type="button" class="small" data-page="${page - 1}"${page === 1 ? " disabled" : ""}>Önceki</button>
+      ${parts.join("")}
+      <button type="button" class="small" data-page="${page + 1}"${page === pages ? " disabled" : ""}>Sonraki</button>
+    </nav>`;
+}
+
+function renderPriorityResults(items) {
+  const st = priorityState;
+  const list = filterPriorities(items);
+  const pages = Math.max(1, Math.ceil(list.length / st.size));
+  st.page = Math.min(Math.max(1, st.page), pages);
+  const start = (st.page - 1) * st.size;
+  const pageItems = list.slice(start, start + st.size);
+  const box = document.getElementById("priority-results");
+  const active = ["structure", "cls", "type", "pending", "query"].some((k) => st[k] !== PRIORITY_DEFAULTS[k]);
+  const summary = list.length
+    ? `${start + 1}–${start + pageItems.length} gösteriliyor; ${active ? `süzgeçlere uyan ${list.length} bileşen (toplam ${items.length})` : `toplam ${items.length} bileşen`}.`
+    : "";
+  box.innerHTML = list.length
+    ? `<p class="result-count" aria-live="polite">${summary}</p>
+       ${priorityTable(pageItems, { showStructure: true })}
+       <div class="pager-row">${pager(st.page, pages)}</div>
+       <p class="note">Sıra sütunu, bileşenin tüm bileşenler arasındaki bakım önceliği sırasıdır; süzme ve farklı sıralama bu numarayı değiştirmez. Sınıf süzgeci ana puanın sınıfına göre çalışır.</p>`
+    : `<p class="empty" aria-live="polite">Süzgeçlere uyan bileşen yok. Süzgeçleri gevşetin ya da temizleyin.</p>`;
+  box.querySelectorAll("[data-page]").forEach((button) => {
+    button.onclick = () => {
+      st.page = Number(button.dataset.page);
+      renderPriorityResults(items);
+      document.getElementById("all-priorities").scrollIntoView({ block: "start", behavior: "smooth" });
+    };
+  });
+}
+
+function bindPriorityControls(items) {
+  const form = document.getElementById("priority-filters");
+  const st = priorityState;
+  const read = () => {
+    st.query = form.query.value;
+    st.structure = form.structure.value;
+    st.cls = form.cls.value;
+    st.type = form.type.value;
+    st.sort = form.sort.value;
+    st.size = Number(form.size.value);
+    st.pending = form.pending.checked;
+    st.page = 1;
+    renderPriorityResults(items);
+  };
+  form.addEventListener("change", read);
+  form.query.addEventListener("input", read);
+  document.getElementById("priority-reset").onclick = () => {
+    const size = st.size;  // sayfa boyutu bir tercih; süzgeç sayılmaz
+    Object.assign(st, PRIORITY_DEFAULTS, { size });
+    form.outerHTML = priorityControls(items);
+    bindPriorityControls(items);
+  };
+  renderPriorityResults(items);
 }
 
 function structureFields(s) {
