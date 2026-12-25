@@ -62,9 +62,27 @@ python -m scripts.seed_demo            (veritabanı boşsa yükler)
 python -m scripts.seed_demo --reset    (tüm veriyi silip yeniden yükler)
 ```
 
-Diyarbakır Surları (10 bileşen) ve Diyarbakır Ulu Camii (5 bileşen) için yaklaşık 18 aylık
-ölçüm, hasar ve bakım kaydı ile bir senaryo depremi yükler. Yapı ve bileşen adları gerçektir;
-diğer tüm veriler sentetiktir ve veritabanında böyle işaretlenir.
+Beş yapı, toplam 33 bileşen için yaklaşık 18 aylık ölçüm, hasar ve bakım kaydı ile her
+yapıya bir senaryo depremi yükler:
+
+| Yapı | Bileşen | Öne çıkan sentetik sorun | Senaryo / kayıtlı deprem |
+|---|---|---|---|
+| Diyarbakır Surları | 10 (kapılar, burçlar, duvar segmentleri) | Yapısal çatlak, malzeme kaybı | VIII / VII |
+| Diyarbakır Ulu Camii | 5 (minare, cepheler, revaklar, şadırvan) | Nem, biyolojik oluşum | VIII / VII |
+| Dicle (On Gözlü) Köprüsü | 6 (gözler, ayaklar, tabliye, kitabe cephesi) | Nehir nemi, ayaklarda malzeme kaybı | VIII / VII |
+| Hasan Paşa Hanı | 6 (taç kapı, revaklar, odalar, dükkânlar, dam) | Dam örtüsünden sızan nem | VIII / VII |
+| Kasımiye Medresesi (Mardin) | 6 (eyvan, kubbeler, revaklar, taç kapı, havuz) | Kalker taşta yüzey aşınması, havuz nemi | VII / VI |
+
+Yapı adları, dönemleri, malzemeleri ve koordinatları yayımlanmış kaynaklardan alınmıştır.
+Bileşen ayrımı, hasarlar, ölçümler, bakım kayıtları, yığma tipi atamaları ve depremler
+sentetiktir ve veritabanında "sentetik" olarak işaretlenir.
+
+**Görseller:** Her yapıya bir temsilî çizim, şiddeti 3'e ulaşmış hasarlara hasar türünü
+gösteren temsilî bir görsel eklenir (toplam 37). Görseller `scripts/demo_images/` klasöründedir
+ve `python -m scripts.make_demo_images` ile yeniden üretilebilir (cairocffi ve sistemde
+libcairo gerekir; görseller depoda hazır olduğu için normal kullanımda gerekmez). Hepsinin
+altında "gerçek fotoğraf değildir" yazar. Gerçek fotoğraflar arayüzden yüklenebilir.
+`--reset` fotoğraf klasöründeki eski dosyaları da siler.
 
 **v1'den yükseltirken:** Veritabanı tabloları değişti. Eski veritabanıyla sunucu açılmaz ve
 ne yapılacağını söyler: `python -m scripts.seed_demo --reset`
@@ -120,7 +138,9 @@ app/schemas.py                Giriş doğrulama ve çıkış şemaları
 app/routers/                  API uçları (yapılar, kayıtlar, deprem, risk, fotoğraflar)
 app/main.py                   FastAPI uygulaması
 static/                       Arayüz (HTML, CSS, JS) ve Plotly.js (static/vendor)
-scripts/seed_demo.py          Sentetik örnek veri (2 yapı)
+scripts/seed_demo.py          Sentetik örnek veri (5 yapı, 33 bileşen)
+scripts/make_demo_images.py   Temsilî yapı ve hasar görsellerini üretir
+scripts/demo_images/          Üretilmiş temsilî görseller (PNG)
 scripts/import_weather.py     Open-Meteo'dan gerçek hava verisi
 simulator/climate.py          Sentetik iklim üreteci
 simulator/degradation.py      Bozulma simülatörü (gizli gerçek hasar, denetimler)

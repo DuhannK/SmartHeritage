@@ -26,7 +26,7 @@ def demo_session():
     engine = make_engine("sqlite://", poolclass=StaticPool)
     Base.metadata.create_all(engine)
     db = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)()
-    structures = seed(db, NOW)
+    structures = seed(db, NOW, with_photos=False)
     db.commit()
     return db, structures[0]
 

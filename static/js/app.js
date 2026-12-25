@@ -338,7 +338,8 @@ function structureFields(s) {
 }
 
 const COMPONENT_TYPES = [["burç", "Burç"], ["kapı", "Kapı"], ["duvar", "Duvar segmenti"], ["minare", "Minare"],
-  ["cephe", "Cephe"], ["revak", "Revak"], ["diğer", "Diğer"]];
+  ["cephe", "Cephe"], ["revak", "Revak"], ["kemer", "Kemer / köprü gözü"], ["ayak", "Ayak"], ["tabliye", "Tabliye"],
+  ["kubbe", "Kubbe"], ["eyvan", "Eyvan"], ["oda", "Oda"], ["çatı", "Çatı / dam örtüsü"], ["diğer", "Diğer"]];
 
 function componentFields(meta, c) {
   return [

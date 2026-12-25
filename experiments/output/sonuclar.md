@@ -1,6 +1,6 @@
 # SmartHeritage – Deney Sonuçları
 
-Üretim zamanı: 20.12.2026 23:00. Parametre sürümü: v2.
+Üretim zamanı: 25.12.2026 17:59. Parametre sürümü: v2.
 
 Bu dosya `python -m experiments.run_all` komutuyla otomatik üretilir; elle düzenlenmez.
 
@@ -76,21 +76,21 @@ Dört bileşenin son 540 gündeki risk puanı (15 günde bir hesaplandı; tablod
 
 ## Deney 4 – Sistem performansı
 
-Ortam: Python 3.13.1, Windows AMD64. Veritabanında 2 yapı, 15 bileşen ve yaklaşık 32.500 ölçüm vardır; risk hesabı her bileşen için son 365 günün ölçümlerini okur. Süreler ağ gecikmesi içermez ve bilgisayara göre değişir.
+Ortam: Python 3.13.1, Windows AMD64. Veritabanında 5 yapı, 33 bileşen ve yaklaşık 71.400 ölçüm vardır; risk hesabı her bileşen için son 365 günün ölçümlerini okur. Süreler ağ gecikmesi içermez ve bilgisayara göre değişir.
 
 | İşlem | Tekrar | Ortalama (ms) | Ortanca (ms) | %95 (ms) | En uzun (ms) | Hata |
 |---|---|---|---|---|---|---|
-| Yapı listesi (GET) | 100 | 4,1 | 3,9 | 4,7 | 5,7 | 0 |
-| Bileşen riski (GET) | 100 | 9,9 | 9,9 | 10,6 | 11,2 | 0 |
-| Risk geçmişi, 13 nokta (GET) | 30 | 44,0 | 42,6 | 51,0 | 53,1 | 0 |
-| Öncelik sıralaması, 10 bileşen (GET) | 30 | 54,1 | 50,4 | 52,6 | 105,4 | 0 |
-| Yapı paneli (GET) | 30 | 54,3 | 51,3 | 60,9 | 104,9 | 0 |
-| Ölçüm kaydı (POST) | 100 | 20,2 | 19,3 | 21,4 | 69,9 | 0 |
-| Hasar kaydı (POST) | 100 | 20,6 | 20,5 | 21,8 | 22,4 | 0 |
-| Toplu ölçüm, 1000 satır (POST) | 5 | 75,0 | 67,6 | 70,7 | 114,1 | 0 |
-| Ne olur? deprem senaryosu, şiddet IX (GET) | 30 | 95,7 | 88,0 | 143,1 | 145,6 | 0 |
-| Yapı karşılaştırma, 2 yapı (GET) | 30 | 119,3 | 110,6 | 163,1 | 165,3 | 0 |
-| Fotoğraf yükleme, 200 KB (POST) | 30 | 13,9 | 13,7 | 14,8 | 18,2 | 0 |
+| Yapı listesi (GET) | 100 | 3,8 | 3,7 | 4,3 | 5,1 | 0 |
+| Bileşen riski (GET) | 100 | 9,9 | 9,6 | 11,4 | 15,6 | 0 |
+| Risk geçmişi, 13 nokta (GET) | 30 | 43,1 | 41,3 | 44,9 | 89,2 | 0 |
+| Öncelik sıralaması, 10 bileşen (GET) | 30 | 52,1 | 49,1 | 50,6 | 99,3 | 0 |
+| Yapı paneli (GET) | 30 | 51,0 | 49,0 | 50,8 | 99,7 | 0 |
+| Ölçüm kaydı (POST) | 100 | 23,1 | 19,9 | 36,3 | 68,7 | 0 |
+| Hasar kaydı (POST) | 100 | 35,8 | 35,9 | 44,7 | 63,5 | 0 |
+| Toplu ölçüm, 1000 satır (POST) | 5 | 97,5 | 87,8 | 94,8 | 139,7 | 0 |
+| Ne olur? deprem senaryosu, şiddet IX (GET) | 30 | 91,1 | 84,3 | 137,3 | 138,7 | 0 |
+| Yapı karşılaştırma, tüm yapılar (GET) | 30 | 200,5 | 188,1 | 242,3 | 247,2 | 0 |
+| Fotoğraf yükleme, 200 KB (POST) | 30 | 28,1 | 28,3 | 33,2 | 33,6 | 0 |
 
 Toplam 585 geçerli istekte hata sayısı: 0.
 

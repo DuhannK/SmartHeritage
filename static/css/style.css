@@ -306,6 +306,13 @@ button.danger-fill:hover { background: #a32626; }
 
 .block[data-kind="minare"] .block-stone { height: 112px; }
 .block[data-kind="revak"] .block-stone { height: 56px; }
+.block[data-kind="kemer"] .block-stone { height: 70px; border-radius: 40px 40px 0 0; }
+.block[data-kind="ayak"] .block-stone { height: 92px; }
+.block[data-kind="tabliye"] .block-stone { height: 40px; }
+.block[data-kind="kubbe"] .block-stone { height: 72px; border-radius: 50% 50% 0 0; }
+.block[data-kind="eyvan"] .block-stone { height: 88px; border-radius: 30px 30px 0 0; }
+.block[data-kind="oda"] .block-stone { height: 60px; }
+.block[data-kind="çatı"] .block-stone { height: 44px; }
 
 /* ne olur? deprem senaryosu */
 .scenario {

@@ -36,7 +36,7 @@ def make_client(folder: str):
     Base.metadata.create_all(engine)
     Session = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
     with Session() as db:
-        seed(db, datetime.now())
+        seed(db, datetime.now(), with_photos=False)
         db.commit()
 
     def override():
@@ -82,7 +82,7 @@ def performance(client) -> pd.DataFrame:
         measure(f"Toplu ölçüm, {BULK_SIZE} satır (POST)", lambda i: client.post("/api/components/1/measurements/bulk", json=bulk), 5),
         measure("Ne olur? deprem senaryosu, şiddet IX (GET)",
                 lambda i: client.get("/api/structures/1/priorities", params={"scenario_intensity": 9}), REPEAT_HEAVY),
-        measure("Yapı karşılaştırma, 2 yapı (GET)", lambda i: client.get("/api/comparison"), REPEAT_HEAVY),
+        measure("Yapı karşılaştırma, tüm yapılar (GET)", lambda i: client.get("/api/comparison"), REPEAT_HEAVY),
         measure("Fotoğraf yükleme, 200 KB (POST)", lambda i: client.post(
             "/api/damages/1/photos", files={"file": ("foto.jpg", PHOTO, "image/jpeg")}), REPEAT_HEAVY),
     ]
@@ -179,6 +179,9 @@ def run() -> str:
     with tempfile.TemporaryDirectory() as folder:
         client, Session, engine = make_client(folder)
         try:
+            with Session() as db:
+                counts = (db.query(models.Structure).count(), db.query(models.Component).count(),
+                          db.query(models.Measurement).count())
             invalid, unchanged = invalid_inputs(client, Session)
             timings = performance(client)
         finally:
@@ -190,8 +193,8 @@ def run() -> str:
     return "\n\n".join(
         [
             "## Deney 4 – Sistem performansı",
-            f"Ortam: Python {platform.python_version()}, {platform.system()} {platform.machine()}. Veritabanında 2 yapı, "
-            "15 bileşen ve yaklaşık 32.500 ölçüm vardır; risk hesabı her bileşen için son 365 günün ölçümlerini okur. Süreler ağ gecikmesi içermez ve bilgisayara göre değişir.",
+            f"Ortam: Python {platform.python_version()}, {platform.system()} {platform.machine()}. Veritabanında {counts[0]} yapı, "
+            f"{counts[1]} bileşen ve yaklaşık {f'{round(counts[2], -2):,.0f}'.replace(',', '.')} ölçüm vardır; risk hesabı her bileşen için son 365 günün ölçümlerini okur. Süreler ağ gecikmesi içermez ve bilgisayara göre değişir.",
             common.save_table(timings, "tablo_deney4_performans", digits=1),
             f"Toplam {requests} geçerli istekte hata sayısı: {errors}.",
             "## Deney 5 – Hatalı ve eksik verilerin kontrolü",
